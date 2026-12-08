@@ -154,6 +154,20 @@ class CycleTests(unittest.TestCase):
         for key in ('manual_review_queue', 'fallback_required', 'history_status', 'changed_cards',
                     'source_stats', 'new_preliminary_signals'):
             self.assertEqual(log[key], report[key])
+        # Индекс компактный, а порции полностью восстанавливают очереди V1.
+        lines = stdout.getvalue().splitlines()
+        compact = json.loads(next(x for x in lines if x.startswith('AMAPS_REPORT_INDEX_V1 ')).split(' ', 1)[1])
+        batches = [json.loads(x.split(' ', 1)[1]) for x in lines if x.startswith('AMAPS_REPORT_BATCH_V1 ')]
+        self.assertEqual(compact['fallback_required'], report['fallback_required'])
+        for key, manifest in compact['queue_manifest'].items():
+            rows = []
+            parts = [x for x in batches if x['queue'] == key]
+            self.assertEqual([x['number'] for x in parts], list(range(1, manifest['batches'] + 1)))
+            for part in parts:
+                self.assertLessEqual(len(part['rows']), 10)
+                rows.extend(part['rows'])
+            self.assertEqual(len(rows), manifest['count'])
+            self.assertEqual(rows, log[key])
         self.log_line = line
         return report
 

@@ -617,6 +617,9 @@ def run(now=None):
                         'commercial_decision': result['commercial_decision'],
                         'commercial_reasons': result['commercial_reasons'],
                         'status': result['status'],
+                        # Приоритет только для ручной проверки, не допуск к сделке.
+                        'profile_review_priority': result['relevance'] + 2 * bool(
+                            {'title_profile_hint', 'attachment_profile_hint'} & set(result['rejection_reasons'])),
                     }
                     pending.pop(identity, None)
                     if result['eligible_preliminary']:
@@ -692,9 +695,14 @@ def run(now=None):
          'evidence_sha256': row['evidence_sha256'],
          'first_seen_utc': utc_epoch(first_seen.get(url)), 'publication_date': row.get('publication_date'),
          'card_checked_utc': utc_epoch(row['checked_at']),
+         'profile_review_priority': row.get('profile_review_priority', 0),
+         'commercial_reasons': row.get('commercial_reasons', []),
          'status': 'Н/Д — требуется проверка формата или срока'}
         for url, row in sorted(history.items()) if set(row['review_reasons']) & FORMAT_GAPS
     ]
+    # Свежие профильные проверки прежде старых записей; ничего не удаляем.
+    review_queue.sort(key=lambda row: (row['profile_review_priority'],
+                    row['first_seen_utc'] or ''), reverse=True)
     subject_review_queue = [
         {'url': url, 'reasons': row['commercial_reasons'], 'evidence_sha256': row['evidence_sha256'],
          'card_checked_utc': utc_epoch(row['checked_at']), 'retry_pending': url in pending,
@@ -777,6 +785,24 @@ def publish_report(report, state):
     log_report['changed_cards'] = report['changed_cards']
     log_report['fallback_required'] = report['fallback_required']
     log_report['errors'] = [{'source': e['source'], 'error': e['error']} for e in report['errors']]
+    # Компактный индекс и независимые порции очередей: клиент читает сначала
+    # маршруты резерва и счётчики, затем только необходимые порции.
+    # Полный отчёт V1 и файл отчёта сохраняются без потери данных.
+    queues = ('items', 'manual_review_queue', 'subject_review_queue',
+              'qualification_queue', 'changed_cards')
+    batch_size = 10
+    compact = {key: value for key, value in log_report.items() if key not in queues}
+    compact['queue_manifest'] = {
+        key: {'count': len(log_report[key]),
+              'batches': (len(log_report[key]) + batch_size - 1) // batch_size}
+        for key in queues
+    }
+    print('AMAPS_REPORT_INDEX_V1 ' + json.dumps(compact, ensure_ascii=False, separators=(',', ':')), flush=True)
+    for key in queues:
+        for offset in range(0, len(log_report[key]), batch_size):
+            batch = {'queue': key, 'number': offset // batch_size + 1,
+                     'rows': log_report[key][offset:offset + batch_size]}
+            print('AMAPS_REPORT_BATCH_V1 ' + json.dumps(batch, ensure_ascii=False, separators=(',', ':')), flush=True)
     print('AMAPS_REPORT_V1 ' + json.dumps(log_report, ensure_ascii=False, separators=(',', ':')), flush=True)
     if os.getenv('GITHUB_STEP_SUMMARY'):
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as s:
