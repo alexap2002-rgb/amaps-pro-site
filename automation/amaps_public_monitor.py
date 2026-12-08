@@ -42,6 +42,8 @@ ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / 'report.json'
 STATE = ROOT / 'state.json'
 SOURCES = [
+    ('metallportal', 'https://metallportal.com/zakazi', r'^/zakazi/[a-z0-9-]+/?$'),
+    ('detalexpress', 'https://detalexpress.ru/orders', r'^/orders/ord-\d+/?$'),
     ('metalorders', 'https://metalloobrabotchiki.ru/orders', r'^/orders/\d+$'),
     ('moscow_orders', 'https://msk.metalloobrabotchiki.ru/orders', r'^/orders/\d+$'),
     ('ceh', 'https://xn----7sbocllqn1abl5bl1g.xn--p1ai/zakazy', r'^/zakazy/[a-z0-9]{12,}$'),
@@ -49,13 +51,25 @@ SOURCES = [
     ('energybase_parts', 'https://energybase.ru/tender/catalog/parts-manufacturing', r'^/tender/[0-9a-f-]{20,}$'),
     ('kontur_metalwork', 'https://zakupki.kontur.ru/category/raboty-i-uslugi-po-metalloobrabotke', r'^/(?:IS\d+|\d{5,}(?:_\d+)?)$'),
 ]
-BLOCKS = ('подключите подходящий «тариф»', 'разовый доступ', 'контакты заказчика скрыты', 'войдите как исполнитель', 'купите доступ', 'авторизируйтесь как исполнитель', 'чертежи скрыты')
+# Public entry routes for sources without a verified accessible card adapter.
+# The consumer must perform address search even when the server scan is healthy.
+EXTERNAL_SEARCH_ROUTES = (
+    ('mtl.by', 'https://mtl.by/zayavki/'),
+    ('metalhub.app', 'https://metalhub.app/'),
+    ('bidzaar.com', 'https://bidzaar.com/'),
+)
+FALLBACK_QUERIES = ('алюминиевый корпус крышка основание по чертежам',
+                    'изготовление деталей Д16Т АМГ АД31 по чертежам',
+                    'заказ электроэрозионная обработка')
+BLOCKS = ('подключите подходящий «тариф»', 'разовый доступ', 'контакты заказчика скрыты', 'войдите как исполнитель', 'купите доступ', 'авторизируйтесь как исполнитель', 'чертежи скрыты', 'оплатите доступ к текущему заказу', 'контакты заказчика доступны только зарегистрированным пользователям')
 CARD_FRESH_SECONDS = 7200
 REJECTION_RECHECK_SECONDS = 86400
 RUN_BUDGET_SECONDS = 480
 SOURCE_BUDGET_SECONDS = 70
 # Synthetic hypotheses. These labels cannot establish eligibility.
 UNVERIFIED_SCOPE_LABELS = {
+    'metallportal.com': 'описание',
+    'detalexpress.ru': 'описание заказа',
     'xn----7sbocllqn1abl5bl1g.xn--p1ai': 'описание заявки',
     'subcontract.tomsk.ru': 'производственное задание',
     'energybase.ru': 'предмет закупки',
@@ -64,7 +78,7 @@ UNVERIFIED_SCOPE_LABELS = {
 PROFILE_MATERIAL = r'алюмини|\b(?:д16т|амг\d*|ад31|ад0|6061|7075)\b'
 PROFILE_EDM = r'электроэроз|проволочн\w*\s+эдм'
 DOCUMENT_PATH = re.compile(r'\.(?:pdf|zip|rar|7z|step|stp|dwg|dxf|xlsx|docx)$', re.I)
-CARD_POLICY_REVISION = 2
+CARD_POLICY_REVISION = 3
 NEGATIVE = ('сварка', 'чугун', 'сталь 20', 'сталь 45', 'пружин', 'гибка', 'отливк', 'литьё')
 UA = 'AMAPS-PublicDemandMonitor/1.0 (public pages only; no automation of messages)'
 MONTHS = dict(zip(
@@ -735,9 +749,14 @@ def run(now=None):
               'qualification_queue': qualification_queue,
               'qualification_requires': ['первоисточник', 'срок', 'гражданское назначение', 'заказчик',
                                          'ТЗ', 'законный письменный канал', 'возможность коммерческой защиты'],
+              'external_search_routes': [
+                  {'domain': domain, 'index': url, 'queries': list(FALLBACK_QUERIES),
+                   'verification_performed': False, 'status': 'Требуется независимый адресный поиск'}
+                  for domain, url in EXTERNAL_SEARCH_ROUTES],
               'fallback_required': [
                   {'source': key, 'index': base, 'domain': urllib.parse.urlparse(base).hostname,
                    'reasons': source_stats[key]['coverage_gaps'],
+                   'queries': list(FALLBACK_QUERIES),
                    'verification_performed': False,
                    'status': 'Н/Д — требуется адресная проверка разрешённым способом'}
                   for key, base, _ in SOURCES if source_stats[key]['coverage_gaps']
@@ -784,6 +803,7 @@ def publish_report(report, state):
     log_report['qualification_requires'] = report['qualification_requires']
     log_report['changed_cards'] = report['changed_cards']
     log_report['fallback_required'] = report['fallback_required']
+    log_report['external_search_routes'] = report.get('external_search_routes', [])
     log_report['errors'] = [{'source': e['source'], 'error': e['error']} for e in report['errors']]
     # Компактный индекс и независимые порции очередей: клиент читает сначала
     # маршруты резерва и счётчики, затем только необходимые порции.

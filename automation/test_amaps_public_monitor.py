@@ -31,6 +31,21 @@ class CardTests(unittest.TestCase):
     def parse(self, html):
         return monitor.rfq_details(CARD, html, dt.date(2026, 11, 25))
 
+    def test_new_public_indexes_and_hidden_contacts(self):
+        configured = {key: (base, pattern) for key, base, pattern in monitor.SOURCES}
+        for key, path, label, hidden in (
+                ('metallportal', '/zakazi/test-aluminum', 'Описание', 'Оплатите доступ к текущему заказу'),
+                ('detalexpress', '/orders/ord-123', 'Описание заказа', 'Контакты заказчика доступны только зарегистрированным пользователям')):
+            with self.subTest(key=key):
+                base, pattern = configured[key]
+                links = monitor.find_links(index(path, base, 'https://other.example'+path), base, pattern)
+                self.assertEqual(len(links), 1)
+                parsed = monitor.rfq_details(links[0][0], f'<p>{label}</p><p>Изготовление корпуса Д16Т</p><p>Срок выполнения: 30.12.2026</p><p>{hidden}</p>', dt.date(2026, 11, 25))
+                self.assertTrue(parsed['buyer_contact_hidden'])
+                self.assertFalse(parsed['eligible_preliminary'])
+                self.assertEqual(parsed['deadline_dates'], [])
+                self.assertIn('source_format_unverified', parsed['rejection_reasons'])
+
     def test_civil_scope_with_secondary_process(self):
         parsed = self.parse(card().replace('Д16Т', 'Д16Т для пищевого оборудования, затем сварка'))
         self.assertTrue(parsed['eligible_preliminary'])
@@ -159,6 +174,9 @@ class CycleTests(unittest.TestCase):
         compact = json.loads(next(x for x in lines if x.startswith('AMAPS_REPORT_INDEX_V1 ')).split(' ', 1)[1])
         batches = [json.loads(x.split(' ', 1)[1]) for x in lines if x.startswith('AMAPS_REPORT_BATCH_V1 ')]
         self.assertEqual(compact['fallback_required'], report['fallback_required'])
+        self.assertEqual(compact['external_search_routes'], report['external_search_routes'])
+        self.assertEqual(len(compact['external_search_routes']), 3)
+        self.assertTrue(all(len(row['queries']) >= 3 and not row['verification_performed'] for row in compact['external_search_routes']))
         for key, manifest in compact['queue_manifest'].items():
             rows = []
             parts = [x for x in batches if x['queue'] == key]
