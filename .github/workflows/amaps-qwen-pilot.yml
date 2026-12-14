@@ -1,0 +1,36 @@
+name: AMAPS Qwen pilot - secret check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/amaps-qwen-pilot.yml'
+permissions:
+  contents: read
+concurrency:
+  group: amaps-qwen-pilot
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify secret presence without revealing value
+        env:
+          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+        shell: bash
+        run: |
+          set +x
+          if [[ -z "${DASHSCOPE_API_KEY:-}" ]]; then
+            echo "QWEN_SECRET_PRESENT=false"
+            exit 1
+          fi
+          echo "QWEN_SECRET_PRESENT=true"
+          if [[ "$DASHSCOPE_API_KEY" == sk-* && "$DASHSCOPE_API_KEY" != sk-sp-* && "${#DASHSCOPE_API_KEY}" -ge 16 ]]; then
+            echo "QWEN_KEY_FORMAT=plausible_pay_as_you_go"
+          else
+            echo "QWEN_KEY_FORMAT=unverified"
+            exit 1
+          fi
+          echo "QWEN_LIVE_API_CALLS=0"
+          echo "QWEN_BILLING_GUARD=closed"
