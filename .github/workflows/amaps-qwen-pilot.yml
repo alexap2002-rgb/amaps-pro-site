@@ -43,3 +43,5 @@ jobs:
           fi
           echo "QWEN_LIVE_API_CALLS=0"
           echo "QWEN_BILLING_GUARD=closed"
+
+# Fresh queue: verify latest repository secret after replacement.
