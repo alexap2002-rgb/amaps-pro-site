@@ -26,6 +26,15 @@ jobs:
             exit 1
           fi
           echo "QWEN_SECRET_PRESENT=true"
+          if [[ "$DASHSCOPE_API_KEY" == sk-sp-* ]]; then
+            echo "QWEN_SECRET_CLASS=subscription_prefix"
+          elif [[ "$DASHSCOPE_API_KEY" == sk-* ]]; then
+            echo "QWEN_SECRET_CLASS=standard_prefix"
+          elif [[ "$DASHSCOPE_API_KEY" =~ ^[0-9] ]]; then
+            echo "QWEN_SECRET_CLASS=numeric_first"
+          else
+            echo "QWEN_SECRET_CLASS=other"
+          fi
           if [[ "$DASHSCOPE_API_KEY" == sk-* && "$DASHSCOPE_API_KEY" != sk-sp-* && "${#DASHSCOPE_API_KEY}" -ge 16 ]]; then
             echo "QWEN_KEY_FORMAT=plausible_pay_as_you_go"
           else
