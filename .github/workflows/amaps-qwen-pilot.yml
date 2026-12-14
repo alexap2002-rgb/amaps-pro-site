@@ -1,4 +1,4 @@
-name: AMAPS Qwen pilot - credential diagnosis
+name: АМАПС — бесплатное испытание Qwen
 on:
   workflow_dispatch:
   push:
@@ -13,50 +13,74 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
-      - name: Verify secret and request validation only, no inference
+      - name: Проверка бесплатного маршрута без коммерческих данных
         env:
-          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         shell: bash
         run: |
           set +x
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.error
-          key=os.environ.get("DASHSCOPE_API_KEY","")
-          if not key or any(c.isspace() for c in key):
-              print("QWEN_SECRET_STATUS=missing_or_whitespace")
+          import json, os, urllib.request, urllib.error, decimal
+          from decimal import Decimal
+          model="qwen/qwen3.8-27b:free"
+          key=os.environ.get("OPENROUTER_API_KEY","")
+          def stop(reason):
+              print("ПРОВЕРКА="+reason)
               raise SystemExit(1)
-          print("QWEN_SECRET_PRESENT=true")
-          print("QWEN_INFERENCE_ALLOWED=false")
-          # An intentionally invalid empty JSON object: no model, messages,
-          # tools or content. Never retry or follow redirects.
+          if not key.startswith("sk-or-v1-") or any(c.isspace() for c in key):
+              stop("Ключ отсутствует или имеет неверный формат")
+          print("КЛЮЧ_ФОРМАТ=OK")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args,**kwargs):
-                  return None
-          req=urllib.request.Request(
-              "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
-              data=b"{}", headers={"Content-Type":"application/json","Authorization":"Bearer "+key},
-              method="POST")
-          try:
-              with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as response:
-                  print("QWEN_HTTP_STATUS="+str(response.status))
-                  print("QWEN_AUTH_DIAGNOSIS=unexpected_success_no_inference_requested")
-          except urllib.error.HTTPError as e:
-              print("QWEN_HTTP_STATUS="+str(e.code))
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def request(path, payload=None, auth=False):
+              headers={"Content-Type":"application/json"}
+              if auth: headers["Authorization"]="Bearer "+key
+              req=urllib.request.Request("https://openrouter.ai/api/v1/"+path,
+                    data=None if payload is None else json.dumps(payload).encode(),
+                    headers=headers,method="GET" if payload is None else "POST")
               try:
-                  data=json.loads(e.read(8192))
-                  code=data.get("error",{}).get("code") or data.get("code") or ""
+                  with opener.open(req,timeout=40) as res:
+                      print("HTTP="+str(res.status))
+                      return json.loads(res.read(4000000))
+              except urllib.error.HTTPError as exc:
+                  stop("HTTP "+str(exc.code))
               except Exception:
-                  code=""
-              allowed={"InvalidApiKey","invalid_api_key","invalid_request_error","MissingParameter","InvalidParameter","BadRequest","AllocationQuota.FreeTierOnly","insufficient_quota","Unauthorized","AccessDenied"}
-              print("QWEN_PROVIDER_CODE="+(code if code in allowed else "other_or_unavailable"))
-              if e.code==401:
-                  print("QWEN_AUTH_DIAGNOSIS=authentication_rejected")
-              elif e.code==400:
-                  print("QWEN_AUTH_DIAGNOSIS=request_rejected_auth_unproven")
-              else:
-                  print("QWEN_AUTH_DIAGNOSIS=inconclusive")
-          except Exception:
-              print("QWEN_AUTH_DIAGNOSIS=transport_error")
+                  stop("Ошибка транспорта или формата ответа")
+          catalog=request("models")
+          row=next((m for m in catalog.get("data",[]) if m.get("id")==model),None)
+          if not row: stop("Бесплатная модель отсутствует в каталоге")
+          price=row.get("pricing",{})
+          try:
+              if not all(k in price and Decimal(str(price[k]))==0 for k in ("prompt","completion")):
+                  stop("Нулевая стоимость не подтверждена")
+              for k in ("request","internal_reasoning","web_search"):
+                  if k in price and Decimal(str(price[k]))!=0:
+                      stop("Обнаружен ненулевой тариф дополнительной операции")
+          except (decimal.InvalidOperation,TypeError):
+              stop("Невозможно проверить тариф")
+          print("МОДЕЛЬ="+model)
+          print("ТАРИФ_ТЕКСТ=0")
+          payload={"model":model,"messages":[{"role":"user","content":"Ответь ровно одним словом: ПРОВЕРКА"}],
+                   "max_tokens":256,"temperature":0,
+                   "provider":{"allow_fallbacks":False,"max_price":{"prompt":0,"completion":0}},
+                   "usage":{"include":True}}
+          response=request("chat/completions", payload, True)
+          usage=response.get("usage") or {}
+          if "cost" not in usage: stop("Стоимость ответа не указана")
+          try:
+              if Decimal(str(usage["cost"]))!=0: stop("Стоимость ответа не нулевая")
+          except (decimal.InvalidOperation,TypeError): stop("Стоимость ответа не распознана")
+          print("СТОИМОСТЬ_ОТВЕТА_USD=0")
+          actual=str(response.get("model",""))
+          if actual.split(":")[0]!=model.split(":")[0]: stop("Модель ответа не совпала")
+          choices=response.get("choices") or []
+          message=(choices[0].get("message") or {}) if choices else {}
+          answer=message.get("content")
+          if not isinstance(answer,str) or answer.strip().strip(".!").upper()!="ПРОВЕРКА":
+              stop("Контрольный ответ не совпал")
+          print("QWEN_API_TEST=PASS")
+          print("КОММЕРЧЕСКИЕ_ДАННЫЕ=НЕ_ПЕРЕДАВАЛИСЬ")
           PY
