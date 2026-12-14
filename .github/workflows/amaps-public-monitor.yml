@@ -18,7 +18,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -48,6 +48,44 @@ jobs:
       - name: Check public RFQs without auth or mail
         if: steps.hourcache.outputs.cache-hit != 'true'
         run: python3 automation/amaps_public_monitor.py
+      - name: Проверка модуля Qwen без запросов
+        if: always() && steps.hourcache.outputs.cache-hit != 'true'
+        id: qwen-test
+        continue-on-error: true
+        run: python3 -B automation/amaps_qwen_review.py --self-test
+      - name: Определение дня семидневного испытания
+        if: always() && steps.qwen-test.outcome == 'success'
+        id: qwen-day
+        run: |
+          day=$(date -u +%Y-%m-%d)
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          if [[ "$day" < "2026-12-21" ]]; then echo "active=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Проверка дневного ограничения Qwen
+        if: always() && steps.qwen-day.outputs.active == 'true' && hashFiles('automation/report.json') != ''
+        id: qwen-cache
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: automation/qwen-day-marker.txt
+          key: amaps-qwen-pilot-v1-${{ steps.qwen-day.outputs.day }}
+      - name: Резервирование единственной дневной попытки
+        if: always() && steps.qwen-cache.outcome == 'success' && steps.qwen-cache.outputs.cache-hit != 'true'
+        id: qwen-reserve
+        run: echo "Одна попытка ${{ github.run_id }}" > automation/qwen-day-marker.txt
+      - name: Сохранение дневного ограничения до запроса
+        if: always() && steps.qwen-reserve.outcome == 'success'
+        id: qwen-save
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: automation/qwen-day-marker.txt
+          key: amaps-qwen-pilot-v1-${{ steps.qwen-day.outputs.day }}
+      - name: Независимая проверка Qwen без передачи данных сделок
+        if: always() && steps.qwen-save.outcome == 'success'
+        continue-on-error: true
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python3 -B automation/amaps_qwen_review.py
       - name: Save public-URL deduplication cache
         if: always() && steps.hourcache.outputs.cache-hit != 'true' && hashFiles('automation/state.json') != ''
         uses: actions/cache/save@v4
@@ -68,7 +106,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: amaps-public-monitor
-          path: automation/report.json
+          path: |
+            automation/report.json
+            automation/qwen-review.json
           if-no-files-found: warn
           retention-days: 7
       - name: Summary of deduplicated hourly attempt
