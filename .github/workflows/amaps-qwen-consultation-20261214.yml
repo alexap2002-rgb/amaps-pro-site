@@ -1,0 +1,60 @@
+name: Разовая консультация Qwen 14.12.2026
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/amaps-qwen-consultation-20261214.yml'
+permissions:
+  contents: read
+concurrency:
+  group: amaps-qwen-consultation-20261214
+  cancel-in-progress: false
+jobs:
+  consultation:
+    if: github.run_attempt == 1 && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Разовый запрос общих предложений без сведений сделок
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error, datetime
+          from decimal import Decimal
+          if datetime.datetime.now(datetime.timezone.utc).date().isoformat() != "2026-12-14":
+              raise SystemExit("Разовое разрешение истекло")
+          key=os.environ.get("OPENROUTER_API_KEY","")
+          if not key.startswith("sk-or-v1-"): raise SystemExit("Нет ключа")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def request(path,body=None):
+              req=urllib.request.Request("https://openrouter.ai/api/v1/"+path,
+                    data=None if body is None else json.dumps(body,ensure_ascii=False).encode("utf-8"),
+                    headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"},
+                    method="GET" if body is None else "POST")
+              with opener.open(req,timeout=55) as res: return json.loads(res.read(4000000))
+          model="qwen/qwen3.8-flash"
+          try:
+              meta=request("key")["data"]
+              cap=Decimal(str(meta["limit"])); left=Decimal(str(meta["limit_remaining"])); spent=Decimal(str(meta["usage_monthly"]))
+              if not (0<cap<=1 and Decimal("0.01")<=left<=cap and 0<=spent<=Decimal("0.99") and meta.get("limit_reset") in (None,"monthly") and meta.get("is_free_tier") is False):
+                  raise SystemExit("Бюджет не подтверждён")
+              price=next(m["pricing"] for m in request("models")["data"] if m["id"]==model)
+              if not (0<=Decimal(str(price["prompt"]))<=Decimal("0.00000015") and 0<=Decimal(str(price["completion"]))<=Decimal("0.00000047") and all(Decimal(str(price.get(k,0)))==0 for k in ("request","internal_reasoning"))):
+                  raise SystemExit("Тариф изменился")
+              prompt="""Ты независимый консультант по промышленным продажам. Разработай практичный двухнедельный эксперимент получения комиссионного дохода для агентской модели: есть один утверждённый производитель гражданских деталей из алюминия по чертежам; агент получает 5% от оплаченной выручки, заказчик не платит агенту. Приоритет конкретных открытых незаконтрактованных потребностей, не гипотетических компаний. 70% времени — близкие к деньгам возможности, 30% — ранний спрос. Никакого оборонного или неясного конечного использования, обхода ограничений, анонимных платных контактов, массовых писем и звонков. Только законные письменные каналы, до раскрытия сделки два подписанных документа. Монитор публичных источников шумный, много карточек не квалифицируется. Два ИИ: первый может читать открытые источники, проверять первоисточники и вести интерактивную работу в СРМ; второй (ты) через API не имеет самостоятельного веб-доступа и видит только агрегированные обезличенные показатели, никаких данных сделок. Предложи 1) четыре независимых маршрута поиска гражданского прямого спроса с конкретными русскими запросами, 2) распределение ролей без дублей, 3) ежедневный эксперимент с измеримой денежной воронкой, 4) критерии отказа от канала и защиты комиссии, 5) что принципиально не автоматизировать. Не выдумывай найденных заказов, контактов, обещаний или подтверждённых результатов. Ответ по-русски, до 700 слов, без URL, без личных или коммерческих данных."""
+              res=request("chat/completions",{"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":1600,"temperature":0.25,"reasoning":{"enabled":False},"provider":{"allow_fallbacks":False,"max_price":{"prompt":0.15,"completion":0.47}},"usage":{"include":True}})
+              cost=Decimal(str(res["usage"]["cost"]))
+              if not 0<=cost<=Decimal("0.005"): raise SystemExit("Стоимость вне порога")
+              if str(res.get("model","")).split(":")[0]!=model: raise SystemExit("Не та модель")
+              reply=res["choices"][0]["message"]["content"].strip()
+              if not reply or len(reply)>16000: raise SystemExit("Нет проверяемого ответа")
+              # Одна строка JSON исключает выполнение команд журнала из ответа модели.
+              print("AMAPS_QWEN_CONSULTATION_V1 "+json.dumps({"модель":model,"стоимость_USD":str(cost),"ответ":reply},ensure_ascii=False),flush=True)
+          except urllib.error.HTTPError as exc:
+              raise SystemExit("HTTP "+str(exc.code))
+          except (ValueError,TypeError,KeyError,StopIteration,OSError):
+              raise SystemExit("Ответ не подтверждён")
+          PY
