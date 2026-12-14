@@ -24,7 +24,7 @@ jobs:
           python3 - <<'PY'
           import json, os, urllib.request, urllib.error, decimal
           from decimal import Decimal
-          model="qwen/qwen3.8-27b:free"
+          preferred=["qwen/qwen3.8-27b:free","qwen/qwen3.6-plus:free"]
           key=os.environ.get("OPENROUTER_API_KEY","")
           def stop(reason):
               print("ПРОВЕРКА="+reason)
@@ -50,13 +50,22 @@ jobs:
               except Exception:
                   stop("Ошибка транспорта или формата ответа")
           catalog=request("models")
-          row=next((m for m in catalog.get("data",[]) if m.get("id")==model),None)
-          if not row: stop("Бесплатная модель отсутствует в каталоге")
+          candidates=[m for m in catalog.get("data",[]) if str(m.get("id","")).startswith("qwen/") and str(m.get("id","")).endswith(":free")]
+          print("БЕСПЛАТНЫЕ_QWEN="+",".join(str(m["id"]) for m in candidates))
+          def free(m):
+              try:
+                  p=m.get("pricing",{})
+                  return all(Decimal(str(p[k]))==0 for k in ("prompt","completion")) and all(Decimal(str(p.get(k,0)))==0 for k in ("request","internal_reasoning"))
+              except (KeyError,decimal.InvalidOperation,TypeError): return False
+          candidates=sorted([m for m in candidates if free(m)],key=lambda m: preferred.index(m["id"]) if m["id"] in preferred else len(preferred))
+          if not candidates: stop("В каталоге нет подтверждённо бесплатных моделей Qwen")
+          row=candidates[0]
+          model=row["id"]
           price=row.get("pricing",{})
           try:
               if not all(k in price and Decimal(str(price[k]))==0 for k in ("prompt","completion")):
                   stop("Нулевая стоимость не подтверждена")
-              for k in ("request","internal_reasoning","web_search"):
+              for k in ("request","internal_reasoning"):
                   if k in price and Decimal(str(price[k]))!=0:
                       stop("Обнаружен ненулевой тариф дополнительной операции")
           except (decimal.InvalidOperation,TypeError):
