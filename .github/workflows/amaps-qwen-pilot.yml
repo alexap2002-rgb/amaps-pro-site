@@ -49,7 +49,12 @@ jobs:
                   stop("HTTP "+str(exc.code))
               except Exception:
                   stop("Ошибка транспорта или формата ответа")
-          catalog=request("models")
+          account=request("key",auth=True)
+          if not isinstance(account.get("data"),dict): stop("Ответ проверки ключа не распознан")
+          print("АВТОРИЗАЦИЯ=OK")
+          catalog=request("models",auth=True)
+          print("МОДЕЛЕЙ_В_КАТАЛОГЕ="+str(len(catalog.get("data",[]))))
+          print("QWEN_В_КАТАЛОГЕ="+",".join(str(m.get("id","")) for m in catalog.get("data",[]) if "qwen" in str(m.get("id","")).lower())[:3000])
           candidates=[m for m in catalog.get("data",[]) if str(m.get("id","")).startswith("qwen/") and str(m.get("id","")).endswith(":free")]
           print("БЕСПЛАТНЫЕ_QWEN="+",".join(str(m["id"]) for m in candidates))
           def free(m):
