@@ -1,4 +1,4 @@
-name: АМАПС — бесплатное испытание Qwen
+name: АМАПС — испытание Qwen с лимитом
 on:
   workflow_dispatch:
   push:
@@ -15,32 +15,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Проверка бесплатного маршрута без коммерческих данных
+      - name: Проверка лимита и единственный пробный запрос
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         shell: bash
         run: |
           set +x
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.error, decimal
-          from decimal import Decimal
-          preferred=["qwen/qwen3.8-27b:free","qwen/qwen3.6-plus:free"]
+          import json, os, urllib.request, urllib.error
+          from decimal import Decimal, InvalidOperation
           key=os.environ.get("OPENROUTER_API_KEY","")
+          model="qwen/qwen3.8-flash"
           def stop(reason):
               print("ПРОВЕРКА="+reason)
               raise SystemExit(1)
           if not key.startswith("sk-or-v1-") or any(c.isspace() for c in key):
               stop("Ключ отсутствует или имеет неверный формат")
-          print("КЛЮЧ_ФОРМАТ=OK")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs): return None
           opener=urllib.request.build_opener(NoRedirect())
-          def request(path, payload=None, auth=False):
-              headers={"Content-Type":"application/json"}
-              if auth: headers["Authorization"]="Bearer "+key
+          def request(path,payload=None):
               req=urllib.request.Request("https://openrouter.ai/api/v1/"+path,
                     data=None if payload is None else json.dumps(payload).encode(),
-                    headers=headers,method="GET" if payload is None else "POST")
+                    headers={"Content-Type":"application/json","Authorization":"Bearer "+key},
+                    method="GET" if payload is None else "POST")
               try:
                   with opener.open(req,timeout=40) as res:
                       print("HTTP="+str(res.status))
@@ -49,50 +47,58 @@ jobs:
                   stop("HTTP "+str(exc.code))
               except Exception:
                   stop("Ошибка транспорта или формата ответа")
-          account=request("key",auth=True)
-          if not isinstance(account.get("data"),dict): stop("Ответ проверки ключа не распознан")
+          account=request("key").get("data")
+          if not isinstance(account,dict): stop("Ответ проверки ключа не распознан")
           print("АВТОРИЗАЦИЯ=OK")
-          catalog=request("models",auth=True)
-          print("МОДЕЛЕЙ_В_КАТАЛОГЕ="+str(len(catalog.get("data",[]))))
-          print("QWEN_В_КАТАЛОГЕ="+",".join(str(m.get("id","")) for m in catalog.get("data",[]) if "qwen" in str(m.get("id","")).lower())[:3000])
-          candidates=[m for m in catalog.get("data",[]) if str(m.get("id","")).startswith("qwen/") and str(m.get("id","")).endswith(":free")]
-          print("БЕСПЛАТНЫЕ_QWEN="+",".join(str(m["id"]) for m in candidates))
-          def free(m):
+          def val(k):
               try:
-                  p=m.get("pricing",{})
-                  return all(Decimal(str(p[k]))==0 for k in ("prompt","completion")) and all(Decimal(str(p.get(k,0)))==0 for k in ("request","internal_reasoning"))
-              except (KeyError,decimal.InvalidOperation,TypeError): return False
-          candidates=sorted([m for m in candidates if free(m)],key=lambda m: preferred.index(m["id"]) if m["id"] in preferred else len(preferred))
-          if not candidates: stop("В каталоге нет подтверждённо бесплатных моделей Qwen")
-          row=candidates[0]
-          model=row["id"]
+                  n=Decimal(str(account.get(k)))
+                  return n if n.is_finite() else None
+              except (InvalidOperation,TypeError): return None
+          cap,remaining,usage=val("limit"),val("limit_remaining"),val("usage_monthly")
+          reset=account.get("limit_reset")
+          print("ЛИМИТ_КЛЮЧА_USD="+str(cap))
+          print("ОСТАТОК_ЛИМИТА_USD="+str(remaining))
+          print("РАСХОД_МЕСЯЦ_USD="+str(usage))
+          print("ПЕРИОД="+str(reset if reset in (None,"monthly","weekly","daily") else "неизвестно"))
+          print("БЕСПЛАТНЫЙ_АККАУНТ="+str(account.get("is_free_tier") is True))
+          if cap is None or not Decimal("0")<cap<=Decimal("1") or reset not in (None,"monthly"):
+              stop("Нужен лимит ключа не более 1 USD за месяц или без сброса")
+          if remaining is None or not Decimal("0.01")<=remaining<=cap:
+              stop("Недостаточный или неизвестный остаток лимита")
+          if usage is None or usage<0 or usage>Decimal("0.99"):
+              stop("Месячный расход не подтвержден в пределах бюджета")
+          if account.get("is_free_tier") is not False:
+              stop("Платный доступ не подтвержден, пополнение не выполняется")
+          catalog=request("models")
+          row=next((m for m in catalog.get("data",[]) if m.get("id")==model),None)
+          if row is None: stop("Модель отсутствует")
           price=row.get("pricing",{})
           try:
-              if not all(k in price and Decimal(str(price[k]))==0 for k in ("prompt","completion")):
-                  stop("Нулевая стоимость не подтверждена")
+              p,c=Decimal(str(price["prompt"])),Decimal(str(price["completion"]))
+              if not (0<=p<=Decimal("0.00000015") and 0<=c<=Decimal("0.00000047")):
+                  stop("Тариф выше согласованного")
               for k in ("request","internal_reasoning"):
-                  if k in price and Decimal(str(price[k]))!=0:
-                      stop("Обнаружен ненулевой тариф дополнительной операции")
-          except (decimal.InvalidOperation,TypeError):
-              stop("Невозможно проверить тариф")
+                  if Decimal(str(price.get(k,0)))!=0: stop("Дополнительный тариф не разрешен")
+          except (KeyError,InvalidOperation,TypeError):
+              stop("Невозможно проверить цену")
           print("МОДЕЛЬ="+model)
-          print("ТАРИФ_ТЕКСТ=0")
-          payload={"model":model,"messages":[{"role":"user","content":"Ответь ровно одним словом: ПРОВЕРКА"}],
-                   "max_tokens":256,"temperature":0,
-                   "provider":{"allow_fallbacks":False,"max_price":{"prompt":0,"completion":0}},
+          print("ТАРИФ_ПРОВЕРЕН=OK")
+          payload={"model":model,"messages":[{"role":"user","content":"Ответь ровно: ПРОВЕРКА"}],
+                   "max_tokens":128,"temperature":0,"reasoning":{"enabled":False},
+                   "provider":{"allow_fallbacks":False,"max_price":{"prompt":0.15,"completion":0.47}},
                    "usage":{"include":True}}
-          response=request("chat/completions", payload, True)
-          usage=response.get("usage") or {}
-          if "cost" not in usage: stop("Стоимость ответа не указана")
+          response=request("chat/completions",payload)
+          u=response.get("usage") or {}
           try:
-              if Decimal(str(usage["cost"]))!=0: stop("Стоимость ответа не нулевая")
-          except (decimal.InvalidOperation,TypeError): stop("Стоимость ответа не распознана")
-          print("СТОИМОСТЬ_ОТВЕТА_USD=0")
-          actual=str(response.get("model",""))
-          if actual.split(":")[0]!=model.split(":")[0]: stop("Модель ответа не совпала")
+              cost=Decimal(str(u["cost"]))
+              if not 0<=cost<=Decimal("0.01"): stop("Стоимость не в пределах контрольного порога")
+          except (KeyError,InvalidOperation,TypeError):
+              stop("Стоимость ответа не подтверждена")
+          print("СТОИМОСТЬ_ОТВЕТА_USD="+str(cost))
+          if str(response.get("model","")).split(":")[0]!=model: stop("Модель ответа не совпала")
           choices=response.get("choices") or []
-          message=(choices[0].get("message") or {}) if choices else {}
-          answer=message.get("content")
+          answer=((choices[0].get("message") or {}).get("content")) if choices else None
           if not isinstance(answer,str) or answer.strip().strip(".!").upper()!="ПРОВЕРКА":
               stop("Контрольный ответ не совпал")
           print("QWEN_API_TEST=PASS")
