@@ -1,4 +1,4 @@
-name: AMAPS Qwen pilot - secret check
+name: AMAPS Qwen pilot - credential diagnosis
 on:
   workflow_dispatch:
   push:
@@ -15,33 +15,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Verify secret presence without revealing value
+      - name: Verify secret and request validation only, no inference
         env:
           DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
         shell: bash
         run: |
           set +x
-          if [[ -z "${DASHSCOPE_API_KEY:-}" ]]; then
-            echo "QWEN_SECRET_PRESENT=false"
-            exit 1
-          fi
-          echo "QWEN_SECRET_PRESENT=true"
-          if [[ "$DASHSCOPE_API_KEY" == sk-sp-* ]]; then
-            echo "QWEN_SECRET_CLASS=subscription_prefix"
-          elif [[ "$DASHSCOPE_API_KEY" == sk-* ]]; then
-            echo "QWEN_SECRET_CLASS=standard_prefix"
-          elif [[ "$DASHSCOPE_API_KEY" =~ ^[0-9] ]]; then
-            echo "QWEN_SECRET_CLASS=numeric_first"
-          else
-            echo "QWEN_SECRET_CLASS=other"
-          fi
-          if [[ "$DASHSCOPE_API_KEY" == sk-* && "$DASHSCOPE_API_KEY" != sk-sp-* && "${#DASHSCOPE_API_KEY}" -ge 16 ]]; then
-            echo "QWEN_KEY_FORMAT=plausible_pay_as_you_go"
-          else
-            echo "QWEN_KEY_FORMAT=unverified"
-            exit 1
-          fi
-          echo "QWEN_LIVE_API_CALLS=0"
-          echo "QWEN_BILLING_GUARD=closed"
-
-# Fresh queue: verify latest repository secret after replacement.
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          key=os.environ.get("DASHSCOPE_API_KEY","")
+          if not key or any(c.isspace() for c in key):
+              print("QWEN_SECRET_STATUS=missing_or_whitespace")
+              raise SystemExit(1)
+          print("QWEN_SECRET_PRESENT=true")
+          print("QWEN_INFERENCE_ALLOWED=false")
+          # An intentionally invalid empty JSON object: no model, messages,
+          # tools or content. Never retry or follow redirects.
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          req=urllib.request.Request(
+              "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+              data=b"{}", headers={"Content-Type":"application/json","Authorization":"Bearer "+key},
+              method="POST")
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(req,timeout=15) as response:
+                  print("QWEN_HTTP_STATUS="+str(response.status))
+                  print("QWEN_AUTH_DIAGNOSIS=unexpected_success_no_inference_requested")
+          except urllib.error.HTTPError as e:
+              print("QWEN_HTTP_STATUS="+str(e.code))
+              try:
+                  data=json.loads(e.read(8192))
+                  code=data.get("error",{}).get("code") or data.get("code") or ""
+              except Exception:
+                  code=""
+              allowed={"InvalidApiKey","invalid_api_key","invalid_request_error","MissingParameter","InvalidParameter","BadRequest","AllocationQuota.FreeTierOnly","insufficient_quota","Unauthorized","AccessDenied"}
+              print("QWEN_PROVIDER_CODE="+(code if code in allowed else "other_or_unavailable"))
+              if e.code==401:
+                  print("QWEN_AUTH_DIAGNOSIS=authentication_rejected")
+              elif e.code==400:
+                  print("QWEN_AUTH_DIAGNOSIS=request_rejected_auth_unproven")
+              else:
+                  print("QWEN_AUTH_DIAGNOSIS=inconclusive")
+          except Exception:
+              print("QWEN_AUTH_DIAGNOSIS=transport_error")
+          PY
