@@ -433,7 +433,9 @@ class CycleTests(unittest.TestCase):
         self.pages[blocked] = DESCRIPTION + '<p>Контакты заказчика скрыты</p>'
         self.pages[actionable] = DESCRIPTION.replace('корпуса Д16Т', 'детали Д16Т')
         report = self.cycle(2)
-        self.assertEqual([x['url'] for x in report['manual_review_queue']], [actionable, blocked])
+        self.assertEqual([x['url'] for x in report['manual_review_queue']], [actionable])
+        self.assertEqual([x['url'] for x in report['archived_review_queue']], [blocked])
+        self.assertEqual(report['archived_review_count'], 1)
         self.assertEqual(report['manual_review_blocked_count'], 1)
         self.assertFalse(report['coverage_complete'])
         self.assertEqual(monitor.safe_error_reason(monitor.urllib.error.HTTPError(
@@ -469,7 +471,8 @@ class CycleTests(unittest.TestCase):
             subject: civilian,
         })
         first = self.cycle(2)
-        self.assertEqual({row['url'] for row in first['manual_review_queue']}, {unknown, subject})
+        self.assertEqual({row['url'] for row in first['manual_review_queue']}, {subject})
+        self.assertEqual({row['url'] for row in first['archived_review_queue']}, {unknown})
         self.assertEqual([row['url'] for row in first['subject_review_queue']], [subject])
         for row in first['manual_review_queue']:
             self.assertEqual(row['reasons'], ['deadline_unrecognized'])
@@ -486,7 +489,8 @@ class CycleTests(unittest.TestCase):
         self.epoch.return_value += 7201
         updated = self.cycle(2)
         self.assertEqual(updated['subject_review_queue'], [])
-        self.assertIn(subject, {row['url'] for row in updated['manual_review_queue']})
+        self.assertIn(subject, {row['url'] for row in updated['archived_review_queue']})
+        self.assertNotIn(subject, {row['url'] for row in updated['manual_review_queue']})
 
     def test_cached_rejection_does_not_refresh_sample_or_card(self):
         self.pages[CARD] = card() + '<p>Контакты заказчика скрыты</p>'
