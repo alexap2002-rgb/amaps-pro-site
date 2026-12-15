@@ -46,6 +46,20 @@ class CardTests(unittest.TestCase):
                 self.assertEqual(parsed['deadline_dates'], [])
                 self.assertIn('source_format_unverified', parsed['rejection_reasons'])
 
+    def test_ceh_rendered_conflicting_deadlines_and_hidden_buyer(self):
+        html = ('<p>Номер заказа: ЗАК-20261214-4148</p><h3>Описание заказа</h3>'
+                '<p>Изготовление детали Д16Т. Срок приёма заявок: до 19.12.2026.</p>'
+                '<h3>География исполнителей</h3><h3>СРОКИ</h3>'
+                '<p>Окончание приёма заявок 18.12.2026</p>'
+                '<h3>Информация о заказчике</h3><p>Контакты скрыты до регистрации или покупки доступа исполнителя.</p>')
+        result = monitor.rfq_details('https://xn----7sbocllqn1abl5bl1g.xn--p1ai/zakazy/synthetic123456789', html, dt.date(2026, 11, 25))
+        self.assertIn('ambiguous_order_page', result['rejection_reasons'])
+        self.assertTrue(result['buyer_contact_hidden'])
+        self.assertFalse(result['eligible_preliminary'])
+        consistent = monitor.rfq_details('https://xn----7sbocllqn1abl5bl1g.xn--p1ai/zakazy/synthetic123456789', html.replace('19.12.2026','18.12.2026'), dt.date(2026, 11, 25))
+        self.assertEqual(consistent['source_card_format'], 'recognized')
+        self.assertFalse(consistent['eligible_preliminary'])
+
     def test_metall_observed_scope_delivery_not_submission(self):
         html = ('<h1>Открыт # 19531 Тест</h1><p>Срок выполнения</p><p>19.12.2026</p>'
                 '<h3>Описание</h3><p>Требуется изготовление корпуса Д16Т</p>'
@@ -204,6 +218,7 @@ class CycleTests(unittest.TestCase):
         self.pages = {BASE: index(CARD), CARD: card()}
         self.sources = [('synthetic', BASE, PATTERN)]
         self.fetch = self.enterContext(patch.object(monitor, 'get', side_effect=self.pages.__getitem__))
+        self.renderer = self.enterContext(patch.object(monitor, 'render_public_index', return_value=(None,'renderer_failed')))
         self.robots = self.enterContext(patch.object(monitor, 'robots_allowed', return_value=True))
         self.enterContext(patch.object(monitor.urllib.request, 'build_opener', side_effect=AssertionError('Network')))
         self.enterContext(patch.object(monitor, 'STATE', self.state))
@@ -582,6 +597,17 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(third['direct_scope']['paused_groups'], 0)
         self.assertTrue(third['direct_scope']['active_coverage_complete'])
 
+    def test_paused_history_kept_in_reserve_not_active(self):
+        self.pages[CARD] = DESCRIPTION
+        first = self.cycle(2)
+        self.assertEqual(len(first['manual_review_queue']), 1)
+        self.robots.return_value = False
+        second = self.cycle(2)
+        self.assertEqual(len(second['manual_review_queue']), 0)
+        self.assertEqual(second['paused_review_count'], 1)
+        self.assertEqual(second['paused_review_queue'][0]['url'], CARD)
+        self.assertFalse(second['coverage_complete'])
+
     def test_pause_does_not_hide_uncovered_market(self):
         blocked = 'https://blocked.example/orders'
         self.sources.append(('blocked', blocked, PATTERN))
@@ -693,6 +719,19 @@ class CycleTests(unittest.TestCase):
         saved = json.loads(self.state.read_text(encoding='utf-8'))['checked_urls'][url]
         self.assertIsNone(saved['publication_date'])
         self.assertEqual(saved['deadline_dates'], [])
+
+    def test_ceh_browser_rendered_partial_pagination_stays_unverified(self):
+        base = 'https://xn----7sbocllqn1abl5bl1g.xn--p1ai/zakazy'
+        url = base+'/synthetic123456789'
+        self.sources[:] = [('ceh', base, r'^/zakazy/[a-z0-9]{12,}$')]
+        self.pages[base] = '<p>Загрузка...</p>'
+        self.renderer.return_value = ('<p>Актуальные: 63 / Всего: 1597</p>'+index(url), 'renderer_returned')
+        self.pages[url] = card()
+        report = self.cycle(2)
+        stats = report['source_stats']['ceh']
+        self.assertEqual(stats['browser_render_status'], 'rendered_public_index_recognized')
+        self.assertIn('rendered_pagination_unverified', stats['coverage_gaps'])
+        self.assertFalse(report['coverage_complete'])
 
     def test_dynamic_index_does_not_claim_coverage(self):
         self.sources[:] = [('ceh', BASE, PATTERN)]
