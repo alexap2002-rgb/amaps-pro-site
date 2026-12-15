@@ -10,6 +10,7 @@ on:
       - '.github/workflows/amaps-public-monitor.yml'
       - 'automation/amaps_public_monitor.py'
       - 'automation/test_amaps_public_monitor.py'
+      - 'automation/amaps_qwen_review.py'
 permissions:
   contents: read
 concurrency:
@@ -60,26 +61,31 @@ jobs:
           day=$(date -u +%Y-%m-%d)
           echo "day=$day" >> "$GITHUB_OUTPUT"
           if [[ "$day" < "2026-12-21" ]]; then echo "active=true" >> "$GITHUB_OUTPUT"; fi
-      - name: Проверка дневного ограничения Qwen
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            echo "scope=scheduled-$day" >> "$GITHUB_OUTPUT"
+          else
+            echo "scope=technical-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Проверка лимита аудита Qwen
         if: always() && steps.qwen-day.outputs.active == 'true' && hashFiles('automation/report.json') != ''
         id: qwen-cache
         continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: automation/qwen-day-marker.txt
-          key: amaps-qwen-pilot-v1-${{ steps.qwen-day.outputs.day }}
-      - name: Резервирование единственной дневной попытки
+          key: amaps-qwen-audit-v2-${{ steps.qwen-day.outputs.scope }}
+      - name: Резервирование аудита текущей редакции или дня
         if: always() && steps.qwen-cache.outcome == 'success' && steps.qwen-cache.outputs.cache-hit != 'true'
         id: qwen-reserve
         run: echo "Одна попытка ${{ github.run_id }}" > automation/qwen-day-marker.txt
-      - name: Сохранение дневного ограничения до запроса
+      - name: Сохранение ограничения до запроса
         if: always() && steps.qwen-reserve.outcome == 'success'
         id: qwen-save
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: automation/qwen-day-marker.txt
-          key: amaps-qwen-pilot-v1-${{ steps.qwen-day.outputs.day }}
+          key: amaps-qwen-audit-v2-${{ steps.qwen-day.outputs.scope }}
       - name: Независимая проверка Qwen без передачи данных сделок
         if: always() && steps.qwen-save.outcome == 'success'
         continue-on-error: true
