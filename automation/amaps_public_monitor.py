@@ -302,6 +302,12 @@ class CatalogTable(HTMLParser):
             self.depth -= 1
 
 
+def catalog_cells(row):
+    # The observed 2026 Tomsk table has an unlabeled, text-empty seventh column.
+    # Accept only this verified extension; never discard an unknown populated column.
+    return row[:6] if len(row) == 7 and not row[6].strip() else row
+
+
 def tomsk_catalog_rows(html, now):
     """The public catalog uses row IDs, not individual order links.
     Date of update is not a submission deadline. Never promote these rows
@@ -313,14 +319,15 @@ def tomsk_catalog_rows(html, now):
     candidates = []
     for table in parsed.tables:
         matches = [i for i, row in enumerate(table) if
-                   tuple(x.lower().replace('ё', 'е').strip() for x in row) == headers]
+                   tuple(x.lower().replace('ё', 'е').strip() for x in catalog_cells(row)) == headers]
         if len(matches) == 1:
             candidates.append(table[matches[0] + 1:])
     if len(candidates) != 1:
         return None
     rows, invalid = {}, 0
     duplicate_ids = set()
-    for cells in candidates[0]:
+    for raw_cells in candidates[0]:
+        cells = catalog_cells(raw_cells)
         if not any(cells):
             continue
         if len(cells) != 6 or not re.fullmatch(r'\d{1,8}', cells[0]) or not cells[1] or not cells[2]:
@@ -344,7 +351,7 @@ def tomsk_catalog_rows(html, now):
         blocked = bool(re.search(r'военн|боеприпас|вооруж[её]н|оборонн|ракетн|двойн\w+ назначен|\bгоз\b', description))
         rows[row_id] = {'catalog_row_id': row_id, 'catalog_year': value.year,
                         'catalog_update_date': value.isoformat(),
-                        'evidence_sha256': hashlib.sha256(json.dumps(cells, ensure_ascii=False).encode()).hexdigest(),
+                        'evidence_sha256': hashlib.sha256(json.dumps(raw_cells, ensure_ascii=False).encode()).hexdigest(),
                         'profile_hint': profile and not blocked,
                         'restricted_hint': blocked}
     return {'rows': list(rows.values()), 'invalid_rows': invalid,
@@ -398,7 +405,7 @@ def structural_index_diagnostics(html):
                            ('table', 'tbody', 'tr', 'td', 'th', 'script', 'noscript', 'form', 'a', 'iframe')},
             'completed_tables': len(tables.tables),
             'row_width_counts': dict(sorted(Counter(len(row) for row in observed).items())),
-            'catalog_header_matches': sum(row == expected for row in observed),
+            'catalog_header_matches': sum(tuple(catalog_cells(row)) == expected for row in observed),
             'catalog_label_flags': {str(i): label in plain for i, label in enumerate(expected)},
             'app_shell_hint': probe.app_shell, 'explicit_access_title': blocked,
             'visible_chars': len(plain),
