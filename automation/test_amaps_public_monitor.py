@@ -92,6 +92,26 @@ class CardTests(unittest.TestCase):
                 self.assertFalse(self.parse(html)['eligible_preliminary'])
         self.assertTrue(self.parse(original + LABEL + '30 ноября 2026</p>')['eligible_preliminary'])
 
+    def test_metal_related_orders_after_contact_not_primary_scope(self):
+        url = 'https://metalloobrabotchiki.ru/orders/123'
+        now = dt.date(2026, 11, 25)
+        primary = '<p>Закрыт</p><p>Заказ №123 от 24.11.2026</p>' + card('30.11.2026')
+        contact = '<h2>Контакты заказчика</h2><p>Заказ выполнен, контакты заказчика недоступны</p>'
+        related = '<h2>Посмотрите открытые заказы</h2><p>Авторизируйтесь как исполнитель</p><p>Заказ №456 от 25.11.2026</p><p>Сбор КП по: 31.12.2026</p>'
+        result = monitor.rfq_details(url, primary + contact + related, now)
+        self.assertIn('closed', result['commercial_reasons'])
+        self.assertNotIn('ambiguous_order_page', result['technical_reasons'])
+        self.assertEqual(result['deadline_dates'], ['2026-11-30'])
+        self.assertFalse(result['eligible_preliminary'])
+        unsafe = monitor.rfq_details(url, primary + related + contact, now)
+        self.assertIn('ambiguous_order_page', unsafe['technical_reasons'])
+        self.assertFalse(unsafe['eligible_preliminary'])
+        multi = monitor.rfq_details(url, primary + '<p>Заказ №999</p>' + contact + related, now)
+        self.assertIn('ambiguous_order_page', multi['technical_reasons'])
+        self.assertFalse(multi['eligible_preliminary'])
+        self.assertEqual(monitor.policy_revision(url), 4)
+        self.assertEqual(monitor.policy_revision(BASE), monitor.CARD_POLICY_REVISION)
+
     def test_metal_card_dates_and_conflicts(self):
         url = 'https://metalloobrabotchiki.ru/orders/900000000001'
         header = '<p>Заказ №900000000001 от 24.11.2026</p>'
@@ -482,6 +502,42 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(stats['coverage_age_seconds'], 7201)
         self.assertEqual(stats['cached_commercial_rejections'], 1)
         self.assertIn('coverage_older_than_two_hours', stats['coverage_gaps'])
+
+    def test_tomsk_table_keeps_row_identity_and_no_qualification(self):
+        base = 'https://subcontract.tomsk.ru/uslugi/proizvodstvennye-zakazy/'
+        self.sources[:] = [('tomsk_subcontract', base, r'^/uslugi/[^#?]+$')]
+        def row(*cells):
+            return '<tr>' + ''.join('<td>' + x + '</td>' for x in cells) + '</tr>'
+        header = row('ID внутр', 'Заказ', 'Содержание заказа', 'Чертеж', 'Дата актуализации', 'Приложения')
+        html = '<table>' + header + row('1','Детали','Изготовление крышки Д16Т', '', '24.11.2026','По запросу') + row('2','Детали','Сталь', '', '24.11.2026','') + row('3','Детали','Корпус Д16Т оборонного назначения', '', '24.11.2026','') + '</table>'
+        self.pages[base] = html
+        result = self.cycle(2)
+        stats = result['source_stats']['tomsk_subcontract']
+        self.assertTrue(stats['catalog_format_recognized'])
+        self.assertEqual(stats['catalog_rows_observed'], 3)
+        self.assertEqual(stats['catalog_profile_hints'], 1)
+        self.assertEqual(stats['catalog_restricted_hints'], 1)
+        self.assertNotIn('unknown_index_format', stats['coverage_gaps'])
+        self.assertIn('catalog_buyer_deadline_unverified', stats['coverage_gaps'])
+        item = result['manual_review_queue'][0]
+        self.assertEqual(item['catalog_row_id'], '1')
+        self.assertEqual(item['url'], base)
+        self.assertIsNone(item['publication_date'])
+        self.assertTrue(item['catalog_seen_this_run'])
+        self.assertEqual(result['confirmed_qualified_orders'], 0)
+        self.assertFalse(result['coverage_complete'])
+        self.pages.pop(base)
+        second = self.cycle(2)
+        self.assertEqual(second['manual_review_queue'][0]['catalog_row_id'], '1')
+        self.assertFalse(second['manual_review_queue'][0]['catalog_seen_this_run'])
+
+    def test_tomsk_parser_rejects_duplicate_and_invalid_ids(self):
+        header = '<tr><th>ID внутр</th><th>Заказ</th><th>Содержание заказа</th><th>Чертеж</th><th>Дата актуализации</th><th>Приложения</th></tr>'
+        row = '<tr><td>5</td><td>Деталь</td><td>Д16Т</td><td></td><td>24.11.2026</td><td></td></tr>'
+        result = monitor.tomsk_catalog_rows('<table>' + header + row + row + '</table>', dt.date(2026, 11, 25))
+        self.assertEqual(result['rows'], [])
+        self.assertEqual(result['invalid_rows'], 1)
+        self.assertIsNone(monitor.tomsk_catalog_rows('<table>' + row + '</table>', dt.date(2026, 11, 25)))
 
     def test_energybase_index_labels_stay_on_index(self):
         base = 'https://energybase.ru/tender/catalog/parts-manufacturing'

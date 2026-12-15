@@ -240,6 +240,103 @@ def canonical_url(url):
         return 'https://metalloobrabotchiki.ru' + p.path
     return p.scheme + '://' + p.netloc + p.path
 
+class CatalogTable(HTMLParser):
+    """Read only table cell boundaries; never guess row identity from prose."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tables = []
+        self.table = None
+        self.row = None
+        self.cell = None
+        self.depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'table':
+            self.depth += 1
+            if self.depth == 1:
+                self.table = []
+        elif self.depth == 1 and tag == 'tr':
+            self.row = []
+        elif self.depth == 1 and tag in ('td', 'th') and self.row is not None:
+            self.cell = []
+        elif self.depth == 1 and tag == 'br' and self.cell is not None:
+            self.cell.append(' ')
+
+    def handle_data(self, data):
+        if self.depth == 1 and self.cell is not None:
+            self.cell.append(data)
+
+    def handle_endtag(self, tag):
+        if self.depth == 1 and tag in ('td', 'th') and self.cell is not None:
+            self.row.append(re.sub(r'\s+', ' ', ' '.join(self.cell)).strip())
+            self.cell = None
+        elif self.depth == 1 and tag == 'tr' and self.row is not None:
+            self.table.append(self.row)
+            self.row = None
+            self.cell = None
+        elif tag == 'table' and self.depth:
+            if self.depth == 1:
+                self.tables.append(self.table)
+                self.table = None
+                self.row = None
+                self.cell = None
+            self.depth -= 1
+
+
+def tomsk_catalog_rows(html, now):
+    """The public catalog uses row IDs, not individual order links.
+    Date of update is not a submission deadline. Never promote these rows
+    or publish their body, contact, drawings or linked third-party files.
+    """
+    parsed = CatalogTable()
+    parsed.feed(html)
+    headers = ('id внутр', 'заказ', 'содержание заказа', 'чертеж', 'дата актуализации', 'приложения')
+    candidates = []
+    for table in parsed.tables:
+        matches = [i for i, row in enumerate(table) if
+                   tuple(x.lower().replace('ё', 'е').strip() for x in row) == headers]
+        if len(matches) == 1:
+            candidates.append(table[matches[0] + 1:])
+    if len(candidates) != 1:
+        return None
+    rows, invalid = {}, 0
+    duplicate_ids = set()
+    for cells in candidates[0]:
+        if not any(cells):
+            continue
+        if len(cells) != 6 or not re.fullmatch(r'\d{1,8}', cells[0]) or not cells[1] or not cells[2]:
+            invalid += 1
+            continue
+        try:
+            value = parse_date(cells[4].lower())
+        except (KeyError, TypeError, ValueError):
+            value = None
+        if value is None or value > now or value.year != now.year:
+            invalid += 1
+            continue
+        row_id = cells[0]
+        if row_id in rows or row_id in duplicate_ids:
+            invalid += 1
+            duplicate_ids.add(row_id)
+            rows.pop(row_id, None)
+            continue
+        description = (cells[1] + ' ' + cells[2]).lower()
+        profile = bool(re.search(PROFILE_MATERIAL + '|' + PROFILE_EDM, description))
+        blocked = bool(re.search(r'военн|боеприпас|вооруж[её]н|оборонн|ракетн|двойн\w+ назначен|\bгоз\b', description))
+        rows[row_id] = {'catalog_row_id': row_id, 'catalog_year': value.year,
+                        'catalog_update_date': value.isoformat(),
+                        'evidence_sha256': hashlib.sha256(json.dumps(cells, ensure_ascii=False).encode()).hexdigest(),
+                        'profile_hint': profile and not blocked,
+                        'restricted_hint': blocked}
+    return {'rows': list(rows.values()), 'invalid_rows': invalid,
+            'header_recognized': True}
+
+
+def policy_revision(url):
+    # Refresh only the affected portal, not hundreds of unrelated cached cards.
+    return 4 if urllib.parse.urlparse(canonical_url(url)).hostname == 'metalloobrabotchiki.ru' else CARD_POLICY_REVISION
+
+
 def index_observations(key, html):
     if key not in ('ceh', 'energybase_parts'):
         return {}
@@ -259,10 +356,23 @@ def rfq_details(url, html, now, title=''):
     page = Page()
     page.feed(html)
     plain = re.sub(r'\s+', ' ', page.text_value())
-    # Never qualify a listing or a page combining several RFQs as a single order.
-    order_ids = set(re.findall(r'заказ\s*№\s*(\d+)', plain, flags=re.I))
+    # Verified portal layout: after the primary contact block it embeds
+    # other orders under the heading «Посмотрите открытые заказы».
+    # Never trim unverified/multi-order pages or a heading before contacts.
     expected = re.fullmatch(r'/orders/(\d+)', urllib.parse.urlparse(url).path)
     is_metalorders = (urllib.parse.urlparse(canonical_url(url)).hostname == 'metalloobrabotchiki.ru')
+    if is_metalorders and expected:
+        contact = re.search(r'\bконтакты\s+заказчика\b', plain, flags=re.I)
+        if contact:
+            related_portal = re.search(r'\bпосмотрите\s+открытые\s+заказы\b', plain[contact.end():], flags=re.I)
+            if related_portal:
+                cut = contact.end() + related_portal.start()
+                before = plain[:cut]
+                ids = set(re.findall(r'заказ\s*№\s*(\d+)', before, flags=re.I))
+                if ids == {expected.group(1)}:
+                    plain = before
+    # Never qualify a listing or a page combining several RFQs as a single order.
+    order_ids = set(re.findall(r'заказ\s*№\s*(\d+)', plain, flags=re.I))
     ambiguous_page = len(order_ids) > 1 or (
         is_metalorders and (expected is None or order_ids != {expected.group(1)}))
     related = re.search(RELATED_ORDERS, plain, flags=re.I)
@@ -442,7 +552,7 @@ def load_state(metadata=None):
                 raise ValueError('Invalid pending entry')
         if metadata is not None:
             metadata.update({key: saved[key] for key in
-                             ('next_source', 'coverage_epochs', 'index_epochs', 'first_seen', 'unpublished_report')
+                             ('next_source', 'coverage_epochs', 'index_epochs', 'first_seen', 'unpublished_report', 'catalog_history')
                              if key in saved})
         return 'restored', set(known) | set(history) | set(pending), history, set(baselines), pending
     except FileNotFoundError:
@@ -508,6 +618,10 @@ def run(now=None):
     source_stats = {}
     source_card_ids = {}
     index_card_ids = {}
+    catalog_history = metadata.get('catalog_history', {})
+    if not isinstance(catalog_history, dict):
+        catalog_history = {}
+    catalog_seen = set()
     skipped_recent = 0
     robots_cache = {}
     indexes_opened = 0
@@ -545,6 +659,26 @@ def run(now=None):
             stats['index_evidence_sha256'] = hashlib.sha256(html.encode('utf-8')).hexdigest()
             stats['index_observed_utc'] = dt.datetime.now(dt.timezone.utc).isoformat()
             stats.update(index_observations(key, html))
+            if key == 'tomsk_subcontract':
+                table = tomsk_catalog_rows(html, now)
+                if table is not None:
+                    stats['catalog_format_recognized'] = True
+                    stats['catalog_rows_observed'] = len(table['rows'])
+                    stats['catalog_invalid_rows'] = table['invalid_rows']
+                    stats['catalog_profile_hints'] = sum(row['profile_hint'] for row in table['rows'])
+                    stats['catalog_restricted_hints'] = sum(row['restricted_hint'] for row in table['rows'])
+                    for row in table['rows']:
+                        identity = str(row['catalog_year']) + ':' + row['catalog_row_id']
+                        catalog_seen.add(identity)
+                        previous = catalog_history.get(identity, {})
+                        catalog_history[identity] = {**row, 'url': base,
+                            'first_seen_utc': previous.get('first_seen_utc') or utc_epoch(scan_epoch),
+                            'card_checked_utc': utc_epoch(scan_epoch)}
+                    if table['invalid_rows'] or not table['rows']:
+                        stats['coverage_gaps'].append('catalog_rows_unverified')
+                    stats['coverage_gaps'].append('catalog_buyer_deadline_unverified')
+                    # No synthetic per-row URL and no automatic commercial qualification.
+                    continue
             if stats.get('dynamic_index_placeholder'):
                 stats['coverage_gaps'].append('dynamic_index_unverified')
             if not urls:
@@ -590,7 +724,7 @@ def run(now=None):
                 recheck_seconds = (REJECTION_RECHECK_SECONDS
                                    if previous.get('commercial_decision') == 'not_accepted'
                                    else CARD_FRESH_SECONDS)
-                if (identity not in pending and previous.get('card_policy_revision') == CARD_POLICY_REVISION
+                if (identity not in pending and previous.get('card_policy_revision') == policy_revision(identity)
                         and previous.get('title_sha256') == title_digest
                         and 0 <= scan_epoch - previous['checked_at'] < recheck_seconds
                         and not (previous['eligible'] and
@@ -647,7 +781,7 @@ def run(now=None):
                         )})
                     history[identity] = {
                         'checked_at': scan_epoch, 'title_sha256': title_digest,
-                        'card_policy_revision': CARD_POLICY_REVISION,
+                        'card_policy_revision': policy_revision(identity),
                         'publication_date': result['publication_date'],
                         'eligible': result['eligible_preliminary'],
                         'evidence_sha256': result['evidence_sha256'],
@@ -699,7 +833,7 @@ def run(now=None):
         stats['last_index_check_utc'] = utc_epoch(index_epoch)
         stats['index_age_seconds'] = max(0, scan_epoch - index_epoch) if index_epoch is not None else None
         current_cards = [history[url] for url in index_card_ids.get(key, ())
-                         if url in history and history[url].get('card_policy_revision') == CARD_POLICY_REVISION]
+                         if url in history and history[url].get('card_policy_revision') == policy_revision(url)]
         stats['unknown_details'] = (sum(row['format_gap'] for row in current_cards)
                                     if stats['index_opened'] and stats['links_found'] else None)
         stats['fresh_card_checks'] = (sum(0 <= scan_epoch - row['checked_at'] < CARD_FRESH_SECONDS
@@ -743,6 +877,16 @@ def run(now=None):
          'status': 'Н/Д — требуется проверка формата или срока'}
         for url, row in sorted(history.items()) if set(row['review_reasons']) & FORMAT_GAPS
     ]
+    for identity, row in catalog_history.items():
+        if not isinstance(row, dict) or not row.get('profile_hint') or row.get('restricted_hint'):
+            continue
+        fields = ('url', 'catalog_row_id', 'catalog_year', 'catalog_update_date',
+                  'evidence_sha256', 'first_seen_utc', 'card_checked_utc')
+        review_queue.append({field: row.get(field) for field in fields} | {'reasons': ['catalog_buyer_deadline_unverified'],
+            'publication_date': None, 'profile_review_priority': 3,
+            'commercial_reasons': ['buyer_identity_unverified', 'civil_end_use_unverified', 'live_demand_unverified'],
+            'catalog_seen_this_run': identity in catalog_seen,
+            'status': 'НЕ ПРИНЯТА — каталог, нужны покупатель, срок и ТЗ'})
     # Свежие профильные проверки прежде старых записей; ничего не удаляем.
     # Preserve all records and coverage gaps; actionable checks precede blocked ones.
     review_queue.sort(key=lambda row: (
@@ -760,7 +904,7 @@ def run(now=None):
         {'url': url, 'deadline_dates': row['deadline_dates'], 'evidence_sha256': row['evidence_sha256'],
          'card_checked_utc': utc_epoch(row['checked_at']), 'retry_pending': url in pending}
         for url, row in sorted(history.items())
-        if row['eligible'] and row.get('card_policy_revision') == CARD_POLICY_REVISION
+        if row['eligible'] and row.get('card_policy_revision') == policy_revision(url)
         and row['deadline_dates'] and min(row['deadline_dates']) > now.isoformat()
     ]
     report = {'time_utc': dt.datetime.now(dt.timezone.utc).isoformat(), 'mode': 'public-read-only',
@@ -794,7 +938,8 @@ def run(now=None):
                    'status': 'Н/Д — требуется адресная проверка разрешённым способом'}
                   for key, base, _ in SOURCES if source_stats[key]['coverage_gaps']
               ]}
-    metadata.update(coverage_epochs=coverage_epochs, index_epochs=index_epochs, first_seen=first_seen)
+    metadata.update(coverage_epochs=coverage_epochs, index_epochs=index_epochs, first_seen=first_seen,
+                    catalog_history=catalog_history)
     state = make_state(known | observed, history, baselines | next_baselines, pending, metadata)
     write_atomic(STATE, {**state, 'unpublished_report': report})
     return publish_report(report, state)
