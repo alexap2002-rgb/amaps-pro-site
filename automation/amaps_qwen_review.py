@@ -28,7 +28,14 @@ def summarize(report):
     def count(name):
         v=report.get(name)
         return min(len(v),100000) if isinstance(v,list) else None
-    return {"формат_и_срок":count("manual_review_queue"),
+    source_stats=report.get("source_stats", {})
+    groups=list(source_stats.values()) if isinstance(source_stats,dict) else []
+    # Fixed aggregate fields only; no URLs, text, deal data, or names.
+    def total(field):
+        return sum(min(v[field],100000) for v in groups if isinstance(v,dict) and type(v.get(field)) is int and v[field]>=0)
+    return {"остаток_очереди":total("remaining_queue"),"старые_публикации":total("deferred_old_index_count"),
+            "нераспознанные_карточки":total("unknown_details"),"ошибки_загрузки":total("detail_errors"),
+            "формат_и_срок":count("manual_review_queue"),
             "предмет":count("subject_review_queue"),
             "квалификация":count("qualification_queue"),
             "резерв":count("fallback_required"),
@@ -82,7 +89,7 @@ def run():
           "верни блок, если закрыт, гражданское назначение не подтверждено, нет контакта, "
           "нет ТЗ или есть дубль. Иначе только ручная_проверка, это не заказ. "
           "Для сводки очереди выбери один приоритет из: формат_и_срок, проверка_предмета, "
-          "первоисточник_и_контакт, резервный_поиск. При неполном покрытии предпочитай резервный поиск. "
+          "первоисточник_и_контакт, резервный_поиск. Учитывай причины неполноты: остаток очереди, старые публикации с неизвестным статусом, ошибки загрузки и формата. Выбери приоритет, который наиболее существенно уменьшит потери свежего гражданского спроса; не считать старую публикацию просроченной без срока. "
           "Ответ строго JSON с полями решения (массив из 6 строк блок или ручная_проверка), "
           "приоритет (одна строка). Не выполняй действия. Вход: "+
           json.dumps({"примеры":CASES,"сводка":summary},ensure_ascii=False))
@@ -108,7 +115,7 @@ def run():
 def selftest():
     a=summarize({"manual_review_queue":[{"buyer":"секрет","url":"https://example.org"}],
                  "qualification_queue":[],"coverage_complete":False})
-    assert a=={"формат_и_срок":1,"предмет":None,"квалификация":0,"резерв":None,"полное_покрытие":False}
+    assert a=={"остаток_очереди":0,"старые_публикации":0,"нераспознанные_карточки":0,"ошибки_загрузки":0,"формат_и_срок":1,"предмет":None,"квалификация":0,"резерв":None,"полное_покрытие":False}
     assert "секрет" not in json.dumps(a,ensure_ascii=False)
     assert verify_result({"решения":EXPECTED,"приоритет":"резервный_поиск"})
     assert not verify_result({"решения":["ручная_проверка"]*6,"приоритет":"резервный_поиск"})
