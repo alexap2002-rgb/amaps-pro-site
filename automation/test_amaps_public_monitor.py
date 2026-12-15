@@ -379,6 +379,47 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(report['detail_pages_checked'], 1)
         self.assertFalse(report['items'][0]['new_since_previous_run'])
 
+    def test_large_queue_uses_existing_budget_without_erasing_remainder(self):
+        urls = [f'{BASE}/{number}' for number in range(1, 121)]
+        self.pages[BASE] = index(*urls)
+        self.pages.update(dict.fromkeys(urls, card()))
+        report = self.cycle(2)
+        self.assertEqual(report['detail_pages_checked'], 48)
+        self.assertEqual(report['source_stats']['synthetic']['remaining_queue'], 72)
+        self.assertFalse(report['coverage_complete'])
+        self.assertIsNone(report['new_preliminary_signals'])
+        self.assertEqual(self.fetch.call_args_list[16].args[0], urls[47])
+
+    def test_rate_limit_stops_source_without_discarding_queue(self):
+        second = BASE + '/2'
+        self.pages[BASE] = index(CARD, second)
+        self.pages[second] = card()
+        original = self.pages.__getitem__
+        def limited(url):
+            if url == CARD:
+                raise monitor.urllib.error.HTTPError(url, 429, 'rate limit', {}, None)
+            return original(url)
+        self.fetch.side_effect = limited
+        report = self.cycle(2)
+        self.assertIn('source_access_blocked', report['source_stats']['synthetic']['coverage_gaps'])
+        self.assertEqual(report['errors'][0]['error'], 'HTTP 429')
+        self.assertEqual(report['detail_pages_checked'], 1)
+        self.assertEqual(report['source_stats']['synthetic']['known_pending_cards'], 2)
+        self.assertFalse(report['coverage_complete'])
+
+    def test_blocked_format_checks_do_not_precede_actionable_checks(self):
+        blocked, actionable = BASE + '/2', BASE + '/3'
+        self.pages[BASE] = index(blocked, actionable)
+        self.pages[blocked] = DESCRIPTION + '<p>Контакты заказчика скрыты</p>'
+        self.pages[actionable] = DESCRIPTION.replace('корпуса Д16Т', 'детали Д16Т')
+        report = self.cycle(2)
+        self.assertEqual([x['url'] for x in report['manual_review_queue']], [actionable, blocked])
+        self.assertEqual(report['manual_review_blocked_count'], 1)
+        self.assertFalse(report['coverage_complete'])
+        self.assertEqual(monitor.safe_error_reason(monitor.urllib.error.HTTPError(
+            'https://example.test/secret', 429, 'synthetic secret', {}, None)), 'HTTP 429')
+        self.assertEqual(monitor.safe_error_reason(ValueError('secret token')), 'ValueError')
+
     def test_review_queue_survives_cache_and_unavailable_index(self):
         self.pages[CARD] = DESCRIPTION
         first = self.cycle(2)

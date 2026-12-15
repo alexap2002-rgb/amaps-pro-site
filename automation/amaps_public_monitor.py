@@ -33,6 +33,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 import urllib.robotparser
 from pathlib import Path
@@ -66,6 +67,9 @@ CARD_FRESH_SECONDS = 7200
 REJECTION_RECHECK_SECONDS = 86400
 RUN_BUDGET_SECONDS = 480
 SOURCE_BUDGET_SECONDS = 70
+NORMAL_DETAIL_BATCH = 16
+LARGE_QUEUE_DETAIL_BATCH = 48
+LARGE_QUEUE_THRESHOLD = 100
 # Synthetic hypotheses. These labels cannot establish eligibility.
 UNVERIFIED_SCOPE_LABELS = {
     'metallportal.com': 'описание',
@@ -156,6 +160,24 @@ class Page(HTMLParser):
             self.active = None
     def text_value(self):
         return ' '.join(self.text)
+
+def safe_error_reason(exc):
+    # Never log arbitrary exception text, URLs, credentials or response bodies.
+    if isinstance(exc, urllib.error.HTTPError):
+        return 'HTTP ' + str(exc.code)
+    if isinstance(exc, TimeoutError):
+        return 'timeout'
+    if isinstance(exc, urllib.error.URLError):
+        return 'network_error'
+    if isinstance(exc, ValueError):
+        message = str(exc)
+        if message in ('robots.txt: prohibited or unavailable', 'Redirect to a different resource',
+                       'HTML exceeds the scan limit'):
+            return message
+        if message.startswith('Not HTML:'):
+            return 'non_html_response'
+    return type(exc).__name__
+
 
 def get(url, timeout=16):
     req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml'})
@@ -590,9 +612,13 @@ def run(now=None):
             # Свежие профильные карточки идут первыми. Одно место получает
             # самая давняя попытка из остатка, даже при постоянном притоке.
             due.sort(key=lambda item: (-item[3], rotation_order(item)))
-            batch = due[:15]
-            if len(due) > 15:
-                batch.append(min(due[15:], key=rotation_order))
+            # Use unused time within the existing source budget for a large backlog.
+            # Keep pacing, source/time limits, and the oldest-card rotation slot.
+            limit = LARGE_QUEUE_DETAIL_BATCH if len(due) >= LARGE_QUEUE_THRESHOLD else NORMAL_DETAIL_BATCH
+            batch = due[:limit - 1]
+            if len(due) > limit - 1:
+                oldest = min(due[limit - 1:], key=rotation_order)
+                batch.insert(min(15, len(batch)), oldest)
             for url, title, title_digest, _, _ in batch:
                 if time.monotonic() >= source_deadline:
                     break
@@ -652,13 +678,16 @@ def run(now=None):
                 except Exception as exc:
                     stats['errors'] += 1
                     stats['detail_errors'] += 1
-                    errors.append({'source': key, 'url': url, 'error': type(exc).__name__})
+                    errors.append({'source': key, 'url': url, 'error': safe_error_reason(exc)})
+                    if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
+                        stats['coverage_gaps'].append('source_access_blocked')
+                        break  # Respect denial/rate limit; leave the pending queue intact.
                 time.sleep(1.2)
         except Exception as exc:
             stats['errors'] += 1
             if not stats['coverage_gaps']:
                 stats['coverage_gaps'].append('source_unavailable' if not stats['index_opened'] else 'unknown_index_format')
-            errors.append({'source': key, 'error': type(exc).__name__})
+            errors.append({'source': key, 'error': safe_error_reason(exc)})
     for key, stats in source_stats.items():
         listed_ids = source_card_ids[key]
         unresolved = listed_ids.intersection(pending)
@@ -715,8 +744,10 @@ def run(now=None):
         for url, row in sorted(history.items()) if set(row['review_reasons']) & FORMAT_GAPS
     ]
     # Свежие профильные проверки прежде старых записей; ничего не удаляем.
-    review_queue.sort(key=lambda row: (row['profile_review_priority'],
-                    row['first_seen_utc'] or ''), reverse=True)
+    # Preserve all records and coverage gaps; actionable checks precede blocked ones.
+    review_queue.sort(key=lambda row: (
+        not bool(set(row['commercial_reasons']) & HARD_REJECTIONS),
+        row['profile_review_priority'], row['first_seen_utc'] or ''), reverse=True)
     subject_review_queue = [
         {'url': url, 'reasons': row['commercial_reasons'], 'evidence_sha256': row['evidence_sha256'],
          'card_checked_utc': utc_epoch(row['checked_at']), 'retry_pending': url in pending,
@@ -744,6 +775,8 @@ def run(now=None):
               'source_stats': source_stats,
               'items': results, 'errors': errors, 'changed_cards': changes,
               'manual_review_queue': review_queue, 'manual_review_count': len(review_queue),
+              'manual_review_blocked_count': sum(bool(set(row['commercial_reasons']) & HARD_REJECTIONS)
+                                                 for row in review_queue),
               'subject_review_queue': subject_review_queue,
               'subject_review_count': len(subject_review_queue),
               'qualification_queue': qualification_queue,
@@ -796,6 +829,7 @@ def publish_report(report, state):
         'eligible_preliminary', 'buyer_and_live_need_confirmed', 'details_changed', 'reactivated',
         'publication_date', 'first_seen_utc', 'observed_utc', 'source_card_format')} for row in report['items']]
     log_report['manual_review_count'] = report['manual_review_count']
+    log_report['manual_review_blocked_count'] = report.get('manual_review_blocked_count')
     log_report['manual_review_queue'] = report['manual_review_queue']
     log_report['subject_review_queue'] = report.get('subject_review_queue', [])
     log_report['subject_review_count'] = report.get('subject_review_count', 0)
