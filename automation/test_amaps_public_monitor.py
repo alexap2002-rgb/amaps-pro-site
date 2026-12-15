@@ -503,6 +503,38 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(stats['cached_commercial_rejections'], 1)
         self.assertIn('coverage_older_than_two_hours', stats['coverage_gaps'])
 
+    def test_denied_source_pause_persists_and_expires(self):
+        self.robots.return_value = False
+        first = self.cycle(2)
+        self.assertEqual(first['direct_scope']['paused_groups'], 1)
+        self.assertEqual(first['direct_scope']['active_groups'], 0)
+        self.assertFalse(first['direct_scope']['active_coverage_complete'])
+        self.assertEqual(first['source_stats']['synthetic']['pause_reason'], 'robots_unavailable')
+        self.robots.reset_mock()
+        self.fetch.reset_mock()
+        self.epoch.return_value += 3600
+        second = self.cycle(2)
+        self.robots.assert_not_called()
+        self.fetch.assert_not_called()
+        self.assertEqual(second['source_stats']['synthetic']['index_state'], 'direct_paused')
+        self.assertEqual(len(second['fallback_required']), 1)
+        self.robots.return_value = True
+        self.epoch.return_value += 21601
+        third = self.cycle()
+        self.assertEqual(third['direct_scope']['paused_groups'], 0)
+        self.assertTrue(third['direct_scope']['active_coverage_complete'])
+
+    def test_pause_does_not_hide_uncovered_market(self):
+        blocked = 'https://blocked.example/orders'
+        self.sources.append(('blocked', blocked, PATTERN))
+        self.robots.side_effect = lambda url, cache: url != blocked
+        report = self.cycle(2)
+        scope = report['direct_scope']
+        self.assertEqual((scope['configured_groups'], scope['active_groups'], scope['paused_groups']), (2,1,1))
+        self.assertTrue(scope['active_coverage_complete'])
+        self.assertFalse(report['coverage_complete'])
+        self.assertIsNone(report['new_preliminary_signals'])
+
     def test_index_diagnostics_no_body_or_private_attributes(self):
         html = '<title>Private title token</title><div id="app"><table><tr><td>secret-example</td></tr></table></div>'
         d = monitor.structural_index_diagnostics(html)

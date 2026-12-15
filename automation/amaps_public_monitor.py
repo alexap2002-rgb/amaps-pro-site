@@ -67,6 +67,10 @@ CARD_FRESH_SECONDS = 7200
 REJECTION_RECHECK_SECONDS = 86400
 RUN_BUDGET_SECONDS = 480
 SOURCE_BUDGET_SECONDS = 70
+# Pause direct polling after access refusal; keep source in the fallback registry.
+DIRECT_PAUSE_SECONDS = {'robots_disallowed': 86400, 'robots_unavailable': 21600,
+                        'http_access_denied': 86400, 'http_rate_limited': 21600,
+                        'access_page_detected': 86400, 'detail_access_blocked': 21600}
 NORMAL_DETAIL_BATCH = 16
 LARGE_QUEUE_DETAIL_BATCH = 48
 LARGE_QUEUE_THRESHOLD = 100
@@ -621,7 +625,7 @@ def load_state(metadata=None):
                 raise ValueError('Invalid pending entry')
         if metadata is not None:
             metadata.update({key: saved[key] for key in
-                             ('next_source', 'coverage_epochs', 'index_epochs', 'first_seen', 'unpublished_report', 'catalog_history')
+                             ('next_source', 'coverage_epochs', 'index_epochs', 'first_seen', 'unpublished_report', 'catalog_history', 'direct_pauses')
                              if key in saved})
         return 'restored', set(known) | set(history) | set(pending), history, set(baselines), pending
     except FileNotFoundError:
@@ -683,6 +687,17 @@ def run(now=None):
     observed = set()
     next_baselines = set()
     scan_epoch = time.time()
+    saved_pauses = metadata.get('direct_pauses', {})
+    direct_pauses = {key: value for key, value in saved_pauses.items()
+                     if isinstance(value, dict) and value.get('reason') in DIRECT_PAUSE_SECONDS
+                     and isinstance(value.get('until'), (int, float))
+                     and scan_epoch < value['until'] <= scan_epoch + 86400} if isinstance(saved_pauses, dict) else {}
+    def pause_direct(key, stats, reason):
+        expires = scan_epoch + DIRECT_PAUSE_SECONDS[reason]
+        direct_pauses[key] = {'reason': reason, 'until': expires}
+        stats['direct_paused'] = True
+        stats['pause_reason'] = reason
+        stats['direct_retry_utc'] = utc_epoch(expires)
     rejection_counts = Counter()
     source_stats = {}
     source_card_ids = {}
@@ -701,7 +716,7 @@ def run(now=None):
     rejected = 0
     for key, base, path_pattern in sources:
         stats = source_stats[key] = {
-            'index_opened': False, 'index_state': 'not_checked', 'links_found': 0, 'due_links': 0, 'checked': 0,
+            'index_opened': False, 'index_state': 'not_checked', 'direct_paused': False, 'links_found': 0, 'due_links': 0, 'checked': 0,
             'rejected': 0, 'errors': 0, 'skipped_recent': 0, 'new_publications': None,
             'first_observed_urls': None,
             'coverage': 'Н/Д', 'remaining_queue': None, 'detail_errors': 0,
@@ -709,6 +724,12 @@ def run(now=None):
         }
         listed = {}
         source_card_ids[key] = listed_ids = set()
+        if key in direct_pauses:
+            record = direct_pauses[key]
+            stats.update(direct_paused=True, index_state='direct_paused', pause_reason=record['reason'],
+                         direct_retry_utc=utc_epoch(record['until']))
+            stats['coverage_gaps'].append('direct_pause_fallback_required')
+            continue  # No requests at all, including robots, during a recorded pause.
         source_deadline = min(run_deadline, time.monotonic() + SOURCE_BUDGET_SECONDS)
         try:
             if time.monotonic() >= source_deadline:
@@ -735,6 +756,7 @@ def run(now=None):
             stats['index_structure'] = diagnostics
             if diagnostics['explicit_access_title']:
                 stats['index_state'] = 'access_page_detected'
+                pause_direct(key, stats, 'access_page_detected')
                 stats['errors'] += 1
                 stats['coverage_gaps'].append('source_access_blocked')
                 errors.append({'source': key, 'error': 'Access page title detected; no further requests'})
@@ -899,6 +921,7 @@ def run(now=None):
                     errors.append({'source': key, 'url': url, 'error': safe_error_reason(exc)})
                     if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
                         stats['coverage_gaps'].append('source_access_blocked')
+                        pause_direct(key, stats, 'detail_access_blocked')
                         break  # Respect denial/rate limit; leave the pending queue intact.
                 time.sleep(1.2)
         except Exception as exc:
@@ -908,6 +931,8 @@ def run(now=None):
                 stats['coverage_gaps'].append('source_access_blocked')
             elif stats['index_state'] == 'not_checked':
                 stats['index_state'] = 'index_fetch_failed'
+            if stats['index_state'] in DIRECT_PAUSE_SECONDS:
+                pause_direct(key, stats, stats['index_state'])
             if not stats['coverage_gaps']:
                 stats['coverage_gaps'].append('source_unavailable' if not stats['index_opened'] else 'unknown_index_format')
             errors.append({'source': key, 'error': safe_error_reason(exc)})
@@ -954,7 +979,25 @@ def run(now=None):
         else:
             stats['coverage'] = 'Н/Д — неполная проверка'
     results.sort(key=lambda x:(x.get('new_since_previous_run', False), x['relevance']), reverse=True)
-    complete = all(not stats['coverage_gaps'] for stats in source_stats.values())
+    complete = bool(source_stats) and all(not stats['coverage_gaps'] for stats in source_stats.values())
+    # Operational direct scanning and actual coverage are distinct. Mirrors are
+    # one group even if independent entry URLs have different current statuses.
+    groups = {}
+    for key, base, _ in SOURCES:
+        group = urllib.parse.urlparse(canonical_url(base)).hostname
+        groups.setdefault(group, []).append(source_stats[key])
+    active_groups = [group for group, members in groups.items()
+                     if any(not m['direct_paused'] for m in members)]
+    paused_groups = [group for group in groups if group not in active_groups]
+    active_complete = bool(active_groups) and all(
+        any(not m['direct_paused'] and not m['coverage_gaps'] for m in groups[group])
+        for group in active_groups)
+    direct_scope = {'configured_groups': len(groups), 'active_groups': len(active_groups),
+                    'paused_groups': len(paused_groups), 'paused_domains': paused_groups,
+                    'active_coverage_complete': active_complete,
+                    'active_covered_groups': sum(any(not m['direct_paused'] and not m['coverage_gaps']
+                                                     for m in groups[group]) for group in active_groups),
+                    'all_configured_coverage_complete': complete}
     new_signals = sum(row['new_since_previous_run'] for row in results)
     review_queue = [
         {'url': url, 'reasons': sorted(set(row['review_reasons']) & FORMAT_GAPS),
@@ -1003,7 +1046,7 @@ def run(now=None):
               'history_status': history_status,
               'confirmed_qualified_orders': 0, 'messages_sent': 0,
               'successful_details': successful_details, 'rejected_details': rejected,
-              'scan_healthy': complete, 'coverage_complete': complete,
+              'scan_healthy': complete, 'coverage_complete': complete, 'direct_scope': direct_scope,
               'skipped_recent': skipped_recent, 'rejection_counts': dict(rejection_counts),
               'source_stats': source_stats,
               'items': results, 'errors': errors, 'changed_cards': changes,
@@ -1028,7 +1071,7 @@ def run(now=None):
                   for key, base, _ in SOURCES if source_stats[key]['coverage_gaps']
               ]}
     metadata.update(coverage_epochs=coverage_epochs, index_epochs=index_epochs, first_seen=first_seen,
-                    catalog_history=catalog_history)
+                    catalog_history=catalog_history, direct_pauses=direct_pauses)
     state = make_state(known | observed, history, baselines | next_baselines, pending, metadata)
     write_atomic(STATE, {**state, 'unpublished_report': report})
     return publish_report(report, state)
@@ -1056,6 +1099,8 @@ def publish_report(report, state):
         'new_preliminary_signals', 'confirmed_qualified_orders',
         'messages_sent', 'scan_healthy', 'coverage_complete', 'skipped_recent', 'rejection_counts', 'source_stats',
         'history_status')}
+    if 'direct_scope' in report:
+        log_report['direct_scope'] = report['direct_scope']
     if report.get('replayed_report'):
         log_report['replayed_report'] = True
     log_report['items'] = [{k: row.get(k) for k in (
@@ -1103,6 +1148,12 @@ def publish_report(report, state):
             s.write(f"Открыто индексов: {report['indexes_opened']} из {report['sources_configured']}. "
                     f"Попыток загрузки карточек: {report['detail_pages_checked']}. "
                     f"Новых предварительных сигналов: {new_display}. ")
+            scope = report.get('direct_scope')
+            if scope:
+                s.write(f"Прямой пул: {scope['active_groups']} независимых источников; "
+                        f"на паузе: {scope['paused_groups']}; подтверждённое полное покрытие активного пула: "
+                        f"{scope['active_covered_groups']} из {scope['active_groups']}. "
+                        "Пауза не означает отсутствие спроса; резервная проверка обязательна.\n\n")
             s.write('Квалифицированных заказов без ручной проверки: **0**. Сообщений не отправлялось.\n\n')
             s.write('Вложение amaps-public-monitor содержит проверенные URL и причины ошибок.\n')
             for row in report['items'][:8]:
