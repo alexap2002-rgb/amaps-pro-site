@@ -720,6 +720,13 @@ class CycleTests(unittest.TestCase):
         self.assertIsNone(saved['publication_date'])
         self.assertEqual(saved['deadline_dates'], [])
 
+    def test_ceh_next_public_page_link_only(self):
+        base = 'https://xn----7sbocllqn1abl5bl1g.xn--p1ai/zakazy'
+        html = '<a href="/zakazy?page=2">Следующая страница</a>'
+        self.assertEqual(monitor.next_ceh_page(html, base, 2), base+'?page=2')
+        self.assertIsNone(monitor.next_ceh_page(html, base, 3))
+        self.assertIsNone(monitor.next_ceh_page(html.replace('/zakazy?', 'https://other.example/zakazy?'), base, 2))
+
     def test_ceh_browser_rendered_partial_pagination_stays_unverified(self):
         base = 'https://xn----7sbocllqn1abl5bl1g.xn--p1ai/zakazy'
         url = base+'/synthetic123456789'
