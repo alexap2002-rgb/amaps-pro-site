@@ -46,6 +46,39 @@ class CardTests(unittest.TestCase):
                 self.assertEqual(parsed['deadline_dates'], [])
                 self.assertIn('source_format_unverified', parsed['rejection_reasons'])
 
+    def test_metall_observed_scope_delivery_not_submission(self):
+        html = ('<h1>Открыт # 19531 Тест</h1><p>Срок выполнения</p><p>19.12.2026</p>'
+                '<h3>Описание</h3><p>Требуется изготовление корпуса Д16Т</p>'
+                '<h3>Контакты</h3><p>Показать контакты</p><p>Оплатите доступ к текущему заказу</p>')
+        result = monitor.rfq_details('https://metallportal.com/zakazi/test', html, dt.date(2026, 11, 25))
+        self.assertEqual(result['source_card_format'], 'recognized')
+        self.assertTrue(result['buyer_contact_hidden'])
+        self.assertFalse(result['eligible_preliminary'])
+        self.assertFalse(result['deadline_dates'])
+
+    def test_detal_verified_header_and_supplier_reply_not_deadline(self):
+        url = 'https://detalexpress.ru/orders/ord-123'
+        html = ('<p>Заказ №123 от 09.10.2025 Открыт (сбор предложений)</p>'
+                + DESCRIPTION + '<h3>Контактные данные</h3>'
+                + '<p>Контакты заказчика доступны только зарегистрированным пользователям</p>'
+                + '<h2>Заявки на исполнение</h2><p>Окончание приема заявок: 30.12.2026</p>')
+        result = monitor.rfq_details(url, html, dt.date(2026, 11, 25))
+        self.assertEqual(result['source_card_format'], 'recognized')
+        self.assertEqual(result['publication_date'], '2025-10-09')
+        self.assertEqual(result['deadline_dates'], [])
+        self.assertTrue(result['buyer_contact_hidden'])
+        self.assertFalse(result['eligible_preliminary'])
+        wrong = monitor.rfq_details(url.replace('123', '124'), html, dt.date(2026, 11, 25))
+        self.assertEqual(wrong['source_card_format'], 'Н/Д')
+
+    def test_detal_index_age_and_duplicate_id(self):
+        url = 'https://detalexpress.ru/orders/ord-123'
+        text = '<p>Заказ №123 от 09.10.2025 Открыт</p>'
+        now = dt.date(2026, 11, 25)
+        self.assertEqual(monitor.detal_index_metadata(text, [(url, '')], now)[url]['publication_date'], '2025-10-09')
+        self.assertEqual(monitor.detal_index_metadata(text + text, [(url, '')], now), {})
+        self.assertEqual(monitor.detal_index_metadata(text, [(url+'4', '')], now), {})
+
     def test_civil_scope_with_secondary_process(self):
         parsed = self.parse(card().replace('Д16Т', 'Д16Т для пищевого оборудования, затем сварка'))
         self.assertTrue(parsed['eligible_preliminary'])
@@ -409,6 +442,27 @@ class CycleTests(unittest.TestCase):
         self.assertFalse(report['coverage_complete'])
         self.assertIsNone(report['new_preliminary_signals'])
         self.assertEqual(self.fetch.call_args_list[16].args[0], urls[47])
+
+    def test_detal_historical_queue_deferred_fresh_checked_and_change_reopened(self):
+        base = 'https://detalexpress.ru/orders'
+        old, fresh = base+'/ord-123', base+'/ord-124'
+        self.sources[:] = [('detalexpress', base, r'^/orders/ord-\d+/?$')]
+        self.pages[base] = ('<p>Заказ №123 от 09.10.2025 Открыт</p>'+index(old)
+                            + '<p>Заказ №124 от 24.11.2026 Открыт</p>'+index(fresh))
+        self.pages[fresh] = '<p>Заказ №124 от 24.11.2026</p>'+DESCRIPTION+'<p>Контактные данные</p>'
+        self.pages[old] = '<p>Заказ №123 от 09.10.2025</p>'+DESCRIPTION+'<p>Контактные данные</p>'
+        report = self.cycle(2)
+        self.assertEqual(report['deferred_old_index_count'], 1)
+        self.assertEqual(report['detail_pages_checked'], 1)
+        self.assertIn(old, report['deferred_old_index_archive'])
+        self.assertFalse(report['coverage_complete'])
+        self.assertNotIn(old, json.loads(self.state.read_text())['pending_urls'])
+        self.pages[base] = self.pages[base].replace('09.10.2025 Открыт', '09.10.2025 Изменено')
+        self.epoch.return_value += 7201
+        self.fetch.reset_mock()
+        report = self.cycle(2)
+        self.assertIn(old, [call.args[0] for call in self.fetch.call_args_list])
+        self.assertNotIn(old, report['deferred_old_index_archive'])
 
     def test_rate_limit_stops_source_without_discarding_queue(self):
         second = BASE + '/2'
