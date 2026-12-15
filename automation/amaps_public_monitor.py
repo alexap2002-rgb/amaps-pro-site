@@ -442,7 +442,25 @@ def render_public_index(url, seconds):
 
 def next_ceh_page(html, base, expected_page):
     """Follow only the actual rendered Next link on the same public index."""
-    page = Page()
+    class PaginationLinks(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.links = []
+            self.current = None
+        def handle_starttag(self, tag, attrs):
+            if tag == 'a':
+                a = dict(attrs)
+                self.current = {'href': a.get('href', ''),
+                                'text': ' '.join((a.get('aria-label') or '', a.get('title') or ''))}
+        def handle_data(self, data):
+            if self.current is not None:
+                self.current['text'] += ' '+data
+        def handle_endtag(self, tag):
+            if tag == 'a' and self.current is not None:
+                self.links.append(self.current)
+                self.current = None
+    # Pagination often resides in a nav, intentionally ignored by Page.
+    page = PaginationLinks()
     page.feed(html)
     target_base = urllib.parse.urlsplit(base)
     links = set()
@@ -899,10 +917,15 @@ def run(now=None):
                     if len(find_links(html, base, path_pattern)) >= (first_observation['declared_active_count'] or 1):
                         break
                     next_url = next_ceh_page(current, base, page_number)
-                    if not next_url or not robots_allowed(next_url, robots_cache):
+                    if not next_url:
+                        stats['pagination_stop_reason'] = 'next_link_unrecognized'
+                        break
+                    if not robots_allowed(next_url, robots_cache):
+                        stats['pagination_stop_reason'] = 'robots_denied_or_unavailable'
                         break
                     next_html, next_status = render_public_index(next_url, source_deadline - time.monotonic())
                     if not next_html or structural_index_diagnostics(next_html)['explicit_access_title']:
+                        stats['pagination_stop_reason'] = next_status if not next_html else 'access_page_detected'
                         if next_html:
                             pause_direct(key, stats, 'access_page_detected')
                             stats['coverage_gaps'].append('source_access_blocked')
@@ -911,6 +934,7 @@ def run(now=None):
                     if (observation['dynamic_index_placeholder']
                             or observation['declared_active_count'] != first_observation['declared_active_count']
                             or not find_links(next_html, base, path_pattern)):
+                        stats['pagination_stop_reason'] = 'next_page_unverified'
                         break
                     current = next_html
                     html += ' '+current
