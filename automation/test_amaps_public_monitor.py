@@ -725,6 +725,7 @@ class CycleTests(unittest.TestCase):
         html = '<a href="/zakazy?page=2">Следующая страница</a>'
         self.assertEqual(monitor.next_ceh_page(html, base, 2), base+'?page=2')
         self.assertIsNone(monitor.next_ceh_page(html, base, 3))
+        self.assertEqual(monitor.next_ceh_page('<nav><a href="/zakazy?page=2" aria-label="Следующая страница"><svg></svg></a></nav>', base, 2), base+'?page=2')
         self.assertIsNone(monitor.next_ceh_page(html.replace('/zakazy?', 'https://other.example/zakazy?'), base, 2))
 
     def test_ceh_browser_rendered_partial_pagination_stays_unverified(self):
