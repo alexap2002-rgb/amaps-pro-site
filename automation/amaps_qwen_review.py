@@ -35,7 +35,7 @@ def summarize(report):
         return sum(min(v[field],100000) for v in groups if isinstance(v,dict) and type(v.get(field)) is int and v[field]>=0)
     return {"остаток_очереди":total("remaining_queue"),"старые_публикации":total("deferred_old_index_count"),
             "нераспознанные_карточки":total("unknown_details"),"ошибки_загрузки":total("detail_errors"),
-            "формат_и_срок":count("manual_review_queue"),
+            "отложенные_по_доступу":count("paused_review_queue"),"формат_и_срок":count("manual_review_queue"),
             "предмет":count("subject_review_queue"),
             "квалификация":count("qualification_queue"),
             "резерв":count("fallback_required"),
@@ -115,7 +115,7 @@ def run():
 def selftest():
     a=summarize({"manual_review_queue":[{"buyer":"секрет","url":"https://example.org"}],
                  "qualification_queue":[],"coverage_complete":False})
-    assert a=={"остаток_очереди":0,"старые_публикации":0,"нераспознанные_карточки":0,"ошибки_загрузки":0,"формат_и_срок":1,"предмет":None,"квалификация":0,"резерв":None,"полное_покрытие":False}
+    assert a=={"остаток_очереди":0,"старые_публикации":0,"нераспознанные_карточки":0,"ошибки_загрузки":0,"отложенные_по_доступу":None,"формат_и_срок":1,"предмет":None,"квалификация":0,"резерв":None,"полное_покрытие":False}
     assert "секрет" not in json.dumps(a,ensure_ascii=False)
     assert verify_result({"решения":EXPECTED,"приоритет":"резервный_поиск"})
     assert not verify_result({"решения":["ручная_проверка"]*6,"приоритет":"резервный_поиск"})
