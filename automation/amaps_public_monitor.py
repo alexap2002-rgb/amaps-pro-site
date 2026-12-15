@@ -440,6 +440,23 @@ def render_public_index(url, seconds):
         return None, 'renderer_failed'
 
 
+def next_ceh_page(html, base, expected_page):
+    """Follow only the actual rendered Next link on the same public index."""
+    page = Page()
+    page.feed(html)
+    target_base = urllib.parse.urlsplit(base)
+    links = set()
+    for link in page.links:
+        if 'следующая страница' not in link['text'].lower():
+            continue
+        target = urllib.parse.urlsplit(urllib.parse.urljoin(base, link['href']))
+        if (target.scheme == target_base.scheme and target.netloc == target_base.netloc
+                and target.path == target_base.path and not target.fragment
+                and urllib.parse.parse_qs(target.query) == {'page': [str(expected_page)]}):
+            links.add(target.geturl())
+    return next(iter(links)) if len(links) == 1 else None
+
+
 def index_observations(key, html):
     if key not in ('ceh', 'energybase_parts'):
         return {}
@@ -871,6 +888,33 @@ def run(now=None):
                         pause_direct(key, stats, 'access_page_detected')
                         stats['coverage_gaps'].append('source_access_blocked')
                         continue
+            if key == 'ceh' and stats.get('browser_render_status') == 'rendered_public_index_recognized':
+                first_observation = index_observations(key, html)
+                current = html
+                stats['rendered_pages'] = 1
+                # Four bounded pages cover the observed 63 active listings if
+                # the index continues to expose 20 per page. Never synthesize a
+                # next URL or assume coverage when a link/render fails.
+                for page_number in range(2, 5):
+                    if len(find_links(html, base, path_pattern)) >= (first_observation['declared_active_count'] or 1):
+                        break
+                    next_url = next_ceh_page(current, base, page_number)
+                    if not next_url or not robots_allowed(next_url, robots_cache):
+                        break
+                    next_html, next_status = render_public_index(next_url, source_deadline - time.monotonic())
+                    if not next_html or structural_index_diagnostics(next_html)['explicit_access_title']:
+                        if next_html:
+                            pause_direct(key, stats, 'access_page_detected')
+                            stats['coverage_gaps'].append('source_access_blocked')
+                        break
+                    observation = index_observations(key, next_html)
+                    if (observation['dynamic_index_placeholder']
+                            or observation['declared_active_count'] != first_observation['declared_active_count']
+                            or not find_links(next_html, base, path_pattern)):
+                        break
+                    current = next_html
+                    html += ' '+current
+                    stats['rendered_pages'] += 1
             urls = find_links(html, base, path_pattern)
             stats['links_found'] = len(urls)
             stats['index_evidence_sha256'] = hashlib.sha256(html.encode('utf-8')).hexdigest()
@@ -911,8 +955,12 @@ def run(now=None):
                     continue
             if stats.get('dynamic_index_placeholder'):
                 stats['coverage_gaps'].append('dynamic_index_unverified')
-            if key == 'ceh' and stats.get('declared_active_count') is not None and stats['declared_active_count'] > len(urls):
-                stats['coverage_gaps'].append('rendered_pagination_unverified')
+            if key == 'ceh' and stats.get('declared_active_count') is not None:
+                if stats['declared_active_count'] > len(urls):
+                    stats['coverage_gaps'].append('rendered_pagination_unverified')
+                elif stats.get('browser_render_status') == 'rendered_public_index_recognized':
+                    # A URL count does not prove that each link is among the declared active orders.
+                    stats['coverage_gaps'].append('rendered_active_status_not_crosschecked')
             if not urls:
                 stats['errors'] += 1
                 stats['coverage_gaps'].append('unknown_index_format')
