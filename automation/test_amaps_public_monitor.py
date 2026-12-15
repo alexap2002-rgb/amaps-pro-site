@@ -598,6 +598,17 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(second['manual_review_queue'][0]['catalog_row_id'], '1')
         self.assertFalse(second['manual_review_queue'][0]['catalog_seen_this_run'])
 
+    def test_tomsk_observed_seventh_blank_column(self):
+        def row(*values):
+            return '<tr>' + ''.join('<td>' + x + '</td>' for x in values) + '</tr>'
+        labels = ('ID внутр', 'Заказ', 'Содержание заказа', 'Чертеж', 'Дата актуализации', 'Приложения')
+        html = '<table>' + row(*labels, '') + row('1','Детали','Крышка Д16Т','','24.11.2026','По запросу','') + row('2','Детали','Крышка Д16Т','','24.11.2026','По запросу','Неизвестное поле') + '</table>'
+        result = monitor.tomsk_catalog_rows(html, dt.date(2026, 11, 25))
+        self.assertEqual(len(result['rows']), 1)
+        self.assertEqual(result['invalid_rows'], 1)
+        self.assertEqual(monitor.structural_index_diagnostics(html)['catalog_header_matches'], 1)
+        self.assertIsNone(monitor.tomsk_catalog_rows(html.replace(row(*labels, ''), row(*labels, 'Постороннее поле')), dt.date(2026, 11, 25)))
+
     def test_tomsk_parser_rejects_duplicate_and_invalid_ids(self):
         header = '<tr><th>ID внутр</th><th>Заказ</th><th>Содержание заказа</th><th>Чертеж</th><th>Дата актуализации</th><th>Приложения</th></tr>'
         row = '<tr><td>5</td><td>Деталь</td><td>Д16Т</td><td></td><td>24.11.2026</td><td></td></tr>'
