@@ -179,6 +179,21 @@ def safe_error_reason(exc):
     return type(exc).__name__
 
 
+def decode_html(body, content_type):
+    """Honor explicit supported Cyrillic encodings, never guess from page prose."""
+    if body.startswith(b'\xef\xbb\xbf'):
+        return body.decode('utf-8-sig', errors='replace')
+    declared = re.search(r'charset\s*=\s*["\']?([a-z0-9._-]+)', content_type, re.I)
+    if not declared:
+        declared = re.search(rb'<meta\b[^>]{0,512}\bcharset\s*=\s*["\']?([a-z0-9._-]+)', body[:8192], re.I)
+        charset = declared.group(1).decode('ascii').lower() if declared else 'utf-8'
+    else:
+        charset = declared.group(1).lower()
+    allowed = {'utf-8': 'utf-8', 'utf8': 'utf-8', 'windows-1251': 'cp1251',
+               'cp1251': 'cp1251', 'iso-8859-5': 'iso8859-5', 'koi8-r': 'koi8-r'}
+    return body.decode(allowed.get(charset, 'utf-8'), errors='replace')
+
+
 def get(url, timeout=16):
     req = urllib.request.Request(url, headers={'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml'})
     with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as rsp:
@@ -192,7 +207,7 @@ def get(url, timeout=16):
         body = rsp.read(1_500_001)
         if len(body) > 1_500_000:
             raise ValueError('HTML exceeds the scan limit')
-        return body.decode('utf-8', errors='replace')
+        return decode_html(body, typ)
 
 def robots_allowed(url, cache):
     u = urllib.parse.urlparse(url)
@@ -330,6 +345,60 @@ def tomsk_catalog_rows(html, now):
                         'restricted_hint': blocked}
     return {'rows': list(rows.values()), 'invalid_rows': invalid,
             'header_recognized': True}
+
+
+class IndexStructure(HTMLParser):
+    """No page bodies, attributes, URLs, titles, or raw text leave this helper."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags = Counter()
+        self.title = []
+        self.in_title = False
+        self.app_shell = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ('table', 'tbody', 'tr', 'td', 'th', 'script', 'noscript', 'form', 'a', 'iframe'):
+            self.tags[tag] += 1
+        if tag == 'title':
+            self.in_title = True
+        if tag in ('div', 'main') and dict(attrs).get('id') in ('app', 'root', '__next', '__nuxt'):
+            self.app_shell = True
+
+    def handle_endtag(self, tag):
+        if tag == 'title':
+            self.in_title = False
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title.append(data)
+
+
+def structural_index_diagnostics(html):
+    probe = IndexStructure()
+    probe.feed(html)
+    tables = CatalogTable()
+    tables.feed(html)
+    page = Page()
+    page.feed(html)
+    plain = re.sub(r'\s+', ' ', page.text_value().lower().replace('ё', 'е'))
+    expected = ('id внутр', 'заказ', 'содержание заказа', 'чертеж', 'дата актуализации', 'приложения')
+    observed = [tuple(x.lower().replace('ё', 'е').strip() for x in row)
+                for table in tables.tables for row in table]
+    title = ' '.join(probe.title).strip().lower()
+    # Strong page-title signals only. Script/app markers are not proof of denial.
+    blocked = bool(re.fullmatch(r'(?:access denied|forbidden|403 forbidden|too many requests|'
+                                r'429 too many requests|just a moment\.{0,3}|'
+                                r'доступ запрещен|доступ запрещён|проверка безопасности)', title))
+    return {'html_chars': len(html), 'replacement_chars': html.count('\ufffd'),
+            'tag_counts': {tag: probe.tags[tag] for tag in
+                           ('table', 'tbody', 'tr', 'td', 'th', 'script', 'noscript', 'form', 'a', 'iframe')},
+            'completed_tables': len(tables.tables),
+            'row_width_counts': dict(sorted(Counter(len(row) for row in observed).items())),
+            'catalog_header_matches': sum(row == expected for row in observed),
+            'catalog_label_flags': {str(i): label in plain for i, label in enumerate(expected)},
+            'app_shell_hint': probe.app_shell, 'explicit_access_title': blocked,
+            'visible_chars': len(plain),
+            'empty_catalog_hint': bool(re.search(r'\b(?:заказов нет|заказы отсутствуют|нет активных заказов)\b', plain))}
 
 
 def policy_revision(url):
@@ -632,7 +701,7 @@ def run(now=None):
     rejected = 0
     for key, base, path_pattern in sources:
         stats = source_stats[key] = {
-            'index_opened': False, 'links_found': 0, 'due_links': 0, 'checked': 0,
+            'index_opened': False, 'index_state': 'not_checked', 'links_found': 0, 'due_links': 0, 'checked': 0,
             'rejected': 0, 'errors': 0, 'skipped_recent': 0, 'new_publications': None,
             'first_observed_urls': None,
             'coverage': 'Н/Д', 'remaining_queue': None, 'detail_errors': 0,
@@ -646,6 +715,9 @@ def run(now=None):
                 stats['coverage_gaps'].append('run_budget_exhausted')
                 raise TimeoutError('Run budget exhausted before index')
             if not robots_allowed(base, robots_cache):
+                host = urllib.parse.urlsplit(base)._replace(path='', query='', fragment='').geturl()
+                stats['index_state'] = ('robots_disallowed' if robots_cache.get(host) is not None
+                                        else 'robots_unavailable')
                 raise ValueError('robots.txt: prohibited or unavailable')
             if time.monotonic() >= source_deadline:
                 stats['coverage_gaps'].append('source_budget_exhausted')
@@ -659,10 +731,22 @@ def run(now=None):
             stats['index_evidence_sha256'] = hashlib.sha256(html.encode('utf-8')).hexdigest()
             stats['index_observed_utc'] = dt.datetime.now(dt.timezone.utc).isoformat()
             stats.update(index_observations(key, html))
+            diagnostics = structural_index_diagnostics(html)
+            stats['index_structure'] = diagnostics
+            if diagnostics['explicit_access_title']:
+                stats['index_state'] = 'access_page_detected'
+                stats['errors'] += 1
+                stats['coverage_gaps'].append('source_access_blocked')
+                errors.append({'source': key, 'error': 'Access page title detected; no further requests'})
+                continue
+            stats['index_state'] = 'links_recognized' if urls else 'unknown_format'
             if key == 'tomsk_subcontract':
                 table = tomsk_catalog_rows(html, now)
                 if table is not None:
                     stats['catalog_format_recognized'] = True
+                    stats['index_state'] = ('catalog_rows_recognized' if table['rows'] else
+                                            'catalog_empty_hint' if not table['invalid_rows'] and diagnostics['empty_catalog_hint']
+                                            else 'catalog_rows_unverified')
                     stats['catalog_rows_observed'] = len(table['rows'])
                     stats['catalog_invalid_rows'] = table['invalid_rows']
                     stats['catalog_profile_hints'] = sum(row['profile_hint'] for row in table['rows'])
@@ -819,6 +903,11 @@ def run(now=None):
                 time.sleep(1.2)
         except Exception as exc:
             stats['errors'] += 1
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (403, 429):
+                stats['index_state'] = 'http_access_denied' if exc.code == 403 else 'http_rate_limited'
+                stats['coverage_gaps'].append('source_access_blocked')
+            elif stats['index_state'] == 'not_checked':
+                stats['index_state'] = 'index_fetch_failed'
             if not stats['coverage_gaps']:
                 stats['coverage_gaps'].append('source_unavailable' if not stats['index_opened'] else 'unknown_index_format')
             errors.append({'source': key, 'error': safe_error_reason(exc)})

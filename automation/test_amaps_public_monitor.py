@@ -503,6 +503,41 @@ class CycleTests(unittest.TestCase):
         self.assertEqual(stats['cached_commercial_rejections'], 1)
         self.assertIn('coverage_older_than_two_hours', stats['coverage_gaps'])
 
+    def test_index_diagnostics_no_body_or_private_attributes(self):
+        html = '<title>Private title token</title><div id="app"><table><tr><td>secret-example</td></tr></table></div>'
+        d = monitor.structural_index_diagnostics(html)
+        self.assertEqual(d['tag_counts']['table'], 1)
+        self.assertEqual(d['row_width_counts'], {1: 1})
+        self.assertTrue(d['app_shell_hint'])
+        self.assertFalse(d['explicit_access_title'])
+        self.assertNotIn('secret-example', json.dumps(d))
+        self.assertNotIn('Private title token', json.dumps(d))
+
+    def test_declared_charset(self):
+        original = '<meta charset="windows-1251"><p>Дата актуализации</p>'
+        encoded = original.encode('cp1251')
+        self.assertEqual(monitor.decode_html(encoded, 'text/html'), original)
+        self.assertEqual(monitor.decode_html(encoded, 'text/html; charset=windows-1251'), original)
+        self.assertEqual(monitor.decode_html(original.encode('utf-8-sig'), 'text/html'), original)
+
+    def test_access_page_stops_without_following_cached_card(self):
+        self.cycle()
+        self.pages[BASE] = '<title>Access Denied</title>' + index(CARD)
+        self.epoch.return_value += 90000
+        self.fetch.reset_mock()
+        report = self.cycle(2)
+        stats = report['source_stats']['synthetic']
+        self.assertEqual(stats['index_state'], 'access_page_detected')
+        self.assertIn('source_access_blocked', stats['coverage_gaps'])
+        self.assertEqual(self.fetch.call_count, 1)
+        self.assertFalse(report['coverage_complete'])
+
+    def test_rate_limit_index_is_not_empty(self):
+        self.fetch.side_effect = monitor.urllib.error.HTTPError(BASE, 429, 'rate limit', {}, None)
+        report = self.cycle(2)
+        self.assertEqual(report['source_stats']['synthetic']['index_state'], 'http_rate_limited')
+        self.assertFalse(report['coverage_complete'])
+
     def test_tomsk_table_keeps_row_identity_and_no_qualification(self):
         base = 'https://subcontract.tomsk.ru/uslugi/proizvodstvennye-zakazy/'
         self.sources[:] = [('tomsk_subcontract', base, r'^/uslugi/[^#?]+$')]
