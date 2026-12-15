@@ -30,6 +30,8 @@ import json
 import os
 import re
 import sys
+import shutil
+import subprocess
 import tempfile
 import time
 import urllib.parse
@@ -62,7 +64,7 @@ EXTERNAL_SEARCH_ROUTES = (
 FALLBACK_QUERIES = ('алюминиевый корпус крышка основание по чертежам',
                     'изготовление деталей Д16Т АМГ АД31 по чертежам',
                     'заказ электроэрозионная обработка')
-BLOCKS = ('подключите подходящий «тариф»', 'разовый доступ', 'контакты заказчика скрыты', 'войдите как исполнитель', 'купите доступ', 'авторизируйтесь как исполнитель', 'чертежи скрыты', 'оплатите доступ к текущему заказу', 'контакты заказчика доступны только зарегистрированным пользователям')
+BLOCKS = ('контакты скрыты до регистрации', 'реквизиты скрыты до регистрации', 'подключите подходящий «тариф»', 'разовый доступ', 'контакты заказчика скрыты', 'войдите как исполнитель', 'купите доступ', 'авторизируйтесь как исполнитель', 'чертежи скрыты', 'оплатите доступ к текущему заказу', 'контакты заказчика доступны только зарегистрированным пользователям')
 CARD_FRESH_SECONDS = 7200
 REJECTION_RECHECK_SECONDS = 86400
 RUN_BUDGET_SECONDS = 480
@@ -415,7 +417,27 @@ def structural_index_diagnostics(html):
 def policy_revision(url):
     # Refresh only the affected portal, not hundreds of unrelated cached cards.
     host = urllib.parse.urlparse(canonical_url(url)).hostname
-    return 5 if host in ('detalexpress.ru', 'metallportal.com') else 4 if host == 'metalloobrabotchiki.ru' else CARD_POLICY_REVISION
+    return 5 if host in ('detalexpress.ru', 'metallportal.com', 'xn----7sbocllqn1abl5bl1g.xn--p1ai') else 4 if host == 'metalloobrabotchiki.ru' else CARD_POLICY_REVISION
+
+
+def render_public_index(url, seconds):
+    """Only for a public, robots-permitted Ceh index; no login/interaction."""
+    chrome = next((path for binary in ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser')
+                   if (path := shutil.which(binary))), None)
+    if not chrome or seconds < 5:
+        return None, 'renderer_unavailable_or_budget'
+    try:
+        with tempfile.TemporaryDirectory(prefix='amaps-public-chrome-') as profile:
+            result = subprocess.run([chrome, '--headless', '--disable-gpu', '--disable-dev-shm-usage',
+                                     '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+                                     '--user-data-dir='+profile, '--virtual-time-budget=7000', '--dump-dom', url],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    timeout=min(20, seconds), check=False)
+        if result.returncode or not 1 <= len(result.stdout) <= 8_000_000:
+            return None, 'renderer_failed'
+        return result.stdout.decode('utf-8', errors='strict'), 'renderer_returned'
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return None, 'renderer_failed'
 
 
 def index_observations(key, html):
@@ -425,7 +447,10 @@ def index_observations(key, html):
     page.feed(html)
     plain = re.sub(r'\s+', ' ', page.text_value().lower())
     if key == 'ceh':
-        return {'dynamic_index_placeholder': bool(re.search(r'\bзагрузка\s*(?:\.{3}|…)', plain))}
+        count = re.search(r'\bактуальные\s*:\s*(\d+)\s*/\s*всего\s*:\s*(\d+)\b', plain)
+        return {'dynamic_index_placeholder': bool(re.search(r'\bзагрузка\s*(?:\.{3}|…)', plain)),
+                'declared_active_count': int(count.group(1)) if count else None,
+                'declared_total_count': int(count.group(2)) if count else None}
     return {
         field: sum(parse_date(value) is not None for value in re.findall(
             r'\b' + label + r'\s*:?\s*' + INDEX_DATE + INDEX_TIME, plain))
@@ -501,6 +526,14 @@ def rfq_details(url, html, now, title=''):
     metall_headers = re.findall(r'\b(?:открыт|закрыт)\s*#\s*(\d+)\b', plain, re.I)
     metall_verified = (metall and len(metall_headers) == 1
                        and bool(re.search(r'\bсрок\s+выполнения\b.*?\bописание\b.*?\bконтакты\b', plain, re.I)))
+    # Rendered public Ceh cards contain an order number, description, a
+    # dedicated deadline section and buyer-information section. The text may
+    # disagree with the structured deadline; never silently choose either.
+    ceh = urllib.parse.urlsplit(canonical_url(url)).hostname == 'xn----7sbocllqn1abl5bl1g.xn--p1ai'
+    ceh_ids = set(re.findall(r'\bномер\s+заказа\s*:\s*(зак-\d{8}-\d+)\b', plain, re.I))
+    ceh_verified = (ceh and len(ceh_ids) == 1
+                    and bool(re.search(r'\bописание\s+заказа\b.*?\bинформация\s+о\s+заказчике\b', plain, re.I))
+                    and bool(re.search(r'\bокончание\s+при[её]ма\s+заявок\b', plain, re.I)))
     # Never qualify a listing or a page combining several RFQs as a single order.
     order_ids = set(re.findall(r'заказ\s*№\s*(\d+)', plain, flags=re.I))
     ambiguous_page = len(order_ids) > 1 or (
@@ -510,7 +543,7 @@ def rfq_details(url, html, now, title=''):
         plain = plain[:related.start()]
     normalized = plain.lower()
     scope_label = UNVERIFIED_SCOPE_LABELS.get(urllib.parse.urlsplit(url).hostname)
-    if detal_verified or metall_verified:
+    if detal_verified or metall_verified or ceh_verified:
         scope_label = None
     description = (r'\bописание\b' if metall_verified else
                    DESCRIPTION if scope_label is None else rf'\b{scope_label}\b')
@@ -519,14 +552,15 @@ def rfq_details(url, html, now, title=''):
     scope = ''
     if len(descriptions) == 1:
         tail = plain[descriptions[0].end():]
-        end = re.search(DESCRIPTION_END + (r'|\bконтактные\s+данные\b' if detal_verified else r'|\bконтакты\b' if metall_verified else ''), tail, flags=re.I)
+        end = re.search(DESCRIPTION_END + (r'|\bконтактные\s+данные\b' if detal_verified else r'|\bконтакты\b' if metall_verified else r'|\bгеография\s+исполнителей\b|\bинформация\s+о\s+заказчике\b' if ceh_verified else ''), tail, flags=re.I)
         scope = (tail[:end.start()] if end else tail).strip(' :—-')
     lowered = scope.lower()
     date_end = r'(?![\w/-]|\.\d)'
     dates = {parse_date(raw) for raw in re.findall(r'(?<![\w./-])' + DATE + date_end, normalized)}
     deadline_dates = set()
     deadline_invalid = False
-    for label in re.finditer(r'\b(?:' + DEADLINE + r')\b', normalized):
+    deadline_labels = DEADLINE + (r'|срок\s+при[её]ма\s+заявок' if ceh_verified else '')
+    for label in re.finditer(r'\b(?:' + deadline_labels + r')\b', normalized):
         tail = normalized[label.end():]
         value = re.match(r'\s*(?::\s*)?(?:до\s+)?(' + DATE + r')' + date_end, tail)
         date = parse_date(value.group(1)) if value else None
@@ -818,6 +852,25 @@ def run(now=None):
             index_epochs[key] = scan_epoch
             indexes_opened += 1
             stats['index_opened'] = True
+            if key == 'ceh' and index_observations(key, html).get('dynamic_index_placeholder'):
+                # Only after fetching an allowed index; never render an access-denied
+                # page to work around an access restriction.
+                if not structural_index_diagnostics(html)['explicit_access_title']:
+                    rendered, render_status = render_public_index(base, source_deadline - time.monotonic())
+                    stats['browser_render_status'] = render_status
+                    if rendered and not structural_index_diagnostics(rendered)['explicit_access_title']:
+                        observation = index_observations(key, rendered)
+                        if (not observation['dynamic_index_placeholder'] and observation['declared_active_count'] is not None
+                                and find_links(rendered, base, path_pattern)):
+                            html = rendered
+                            stats['browser_render_status'] = 'rendered_public_index_recognized'
+                        else:
+                            stats['browser_render_status'] = 'rendered_index_unverified'
+                    elif rendered:
+                        stats['browser_render_status'] = 'rendered_access_page'
+                        pause_direct(key, stats, 'access_page_detected')
+                        stats['coverage_gaps'].append('source_access_blocked')
+                        continue
             urls = find_links(html, base, path_pattern)
             stats['links_found'] = len(urls)
             stats['index_evidence_sha256'] = hashlib.sha256(html.encode('utf-8')).hexdigest()
@@ -858,6 +911,8 @@ def run(now=None):
                     continue
             if stats.get('dynamic_index_placeholder'):
                 stats['coverage_gaps'].append('dynamic_index_unverified')
+            if key == 'ceh' and stats.get('declared_active_count') is not None and stats['declared_active_count'] > len(urls):
+                stats['coverage_gaps'].append('rendered_pagination_unverified')
             if not urls:
                 stats['errors'] += 1
                 stats['coverage_gaps'].append('unknown_index_format')
@@ -1117,6 +1172,14 @@ def run(now=None):
     # Evidence remains in the report artifact and persistent history for deduplication.
     archived_review_queue = [row for row in review_queue if set(row['commercial_reasons']) & HARD_REJECTIONS or row['url'] in detal_deferred]
     review_queue = [row for row in review_queue if not (set(row['commercial_reasons']) & HARD_REJECTIONS) and row['url'] not in detal_deferred]
+    # Recheck paused domains via independent fallback; do not make a blocked
+    # source's historic undecided cards part of the immediate active queue.
+    paused_hosts = {urllib.parse.urlsplit(canonical_url(base)).hostname
+                    for key, base, _ in SOURCES if source_stats[key]['direct_paused']}
+    paused_review_queue = [row for row in review_queue
+                           if urllib.parse.urlsplit(canonical_url(row['url'])).hostname in paused_hosts]
+    review_queue = [row for row in review_queue
+                    if urllib.parse.urlsplit(canonical_url(row['url'])).hostname not in paused_hosts]
     review_queue.sort(key=lambda row: (row['profile_review_priority'], row['first_seen_utc'] or ''), reverse=True)
     subject_review_queue = [
         {'url': url, 'reasons': row['commercial_reasons'], 'evidence_sha256': row['evidence_sha256'],
@@ -1146,6 +1209,8 @@ def run(now=None):
               'items': results, 'errors': errors, 'changed_cards': changes,
               'deferred_old_index_count': len(deferred_this_run),
               'deferred_old_index_archive': detal_deferred,
+              'paused_review_queue': paused_review_queue,
+              'paused_review_count': len(paused_review_queue),
               'manual_review_queue': review_queue, 'manual_review_count': len(review_queue),
               'manual_review_blocked_count': len(archived_review_queue),
               'archived_review_count': len(archived_review_queue),
@@ -1209,6 +1274,8 @@ def publish_report(report, state):
     log_report['manual_review_blocked_count'] = report.get('manual_review_blocked_count')
     log_report['archived_review_count'] = report.get('archived_review_count', 0)
     log_report['manual_review_queue'] = report['manual_review_queue']
+    log_report['paused_review_queue'] = report.get('paused_review_queue', [])
+    log_report['paused_review_count'] = report.get('paused_review_count', 0)
     log_report['subject_review_queue'] = report.get('subject_review_queue', [])
     log_report['subject_review_count'] = report.get('subject_review_count', 0)
     log_report['qualification_queue'] = report['qualification_queue']
@@ -1221,7 +1288,7 @@ def publish_report(report, state):
     # маршруты резерва и счётчики, затем только необходимые порции.
     # Полный отчёт V1 и файл отчёта сохраняются без потери данных.
     queues = ('items', 'manual_review_queue', 'subject_review_queue',
-              'qualification_queue', 'changed_cards')
+              'qualification_queue', 'changed_cards', 'paused_review_queue')
     batch_size = 10
     compact = {key: value for key, value in log_report.items() if key not in queues}
     compact['queue_manifest'] = {
