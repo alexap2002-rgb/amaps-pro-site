@@ -414,7 +414,8 @@ def structural_index_diagnostics(html):
 
 def policy_revision(url):
     # Refresh only the affected portal, not hundreds of unrelated cached cards.
-    return 4 if urllib.parse.urlparse(canonical_url(url)).hostname == 'metalloobrabotchiki.ru' else CARD_POLICY_REVISION
+    host = urllib.parse.urlparse(canonical_url(url)).hostname
+    return 5 if host in ('detalexpress.ru', 'metallportal.com') else 4 if host == 'metalloobrabotchiki.ru' else CARD_POLICY_REVISION
 
 
 def index_observations(key, html):
@@ -430,6 +431,38 @@ def index_observations(key, html):
             r'\b' + label + r'\s*:?\s*' + INDEX_DATE + INDEX_TIME, plain))
         for field, label in ENERGYBASE_INDEX_FIELDS.items()
     }
+
+
+# Dates are publication dates, NOT submission deadlines.
+DETAL_INDEX_HEADER = re.compile(r'\bзаказ\s*№\s*(\d+)\s+от\s+(\d{1,2}\.\d{1,2}\.\d{4})\b', re.I)
+DETAL_ARCHIVE_DAYS = 90
+
+def detal_index_metadata(html, urls, now):
+    page = Page()
+    page.feed(html)
+    plain = re.sub(r'\s+', ' ', page.text_value())
+    headers = list(DETAL_INDEX_HEADER.finditer(plain))
+    records = {}
+    seen = set()
+    for i, header in enumerate(headers):
+        ident = int(header.group(1))
+        if ident in seen:
+            records.pop(ident, None)
+            continue
+        seen.add(ident)
+        date = parse_date(header.group(2))
+        if date is None or date > now:
+            continue
+        block = plain[header.start():headers[i+1].start() if i+1 < len(headers) else len(plain)]
+        records[ident] = {'publication_date': date.isoformat(),
+                          'index_block_sha256': hashlib.sha256(block.encode('utf-8')).hexdigest()}
+    matched = {}
+    for url, _ in urls:
+        parts = urllib.parse.urlsplit(canonical_url(url))
+        match = re.fullmatch(r'/orders/ord-(\d+)/?', parts.path)
+        if parts.hostname == 'detalexpress.ru' and match and int(match.group(1)) in records:
+            matched[canonical_url(url)] = records[int(match.group(1))]
+    return matched
 
 
 def rfq_details(url, html, now, title=''):
@@ -451,6 +484,23 @@ def rfq_details(url, html, now, title=''):
                 ids = set(re.findall(r'заказ\s*№\s*(\d+)', before, flags=re.I))
                 if ids == {expected.group(1)}:
                     plain = before
+    # Verified DetalExpress layout: buyer's description/contact block precedes
+    # supplier replies. Never treat a reply's delivery time as buyer deadline.
+    detal = urllib.parse.urlsplit(canonical_url(url))
+    detal_id = re.fullmatch(r'/orders/ord-(\d+)/?', detal.path)
+    detal_headers = list(DETAL_INDEX_HEADER.finditer(plain))
+    detal_verified = (detal.hostname == 'detalexpress.ru' and detal_id is not None
+                      and len(detal_headers) == 1
+                      and int(detal_headers[0].group(1)) == int(detal_id.group(1))
+                      and bool(re.search(r'описание\s+заказа.*?контактные\s+данные', plain, re.I)))
+    if detal_verified:
+        plain = re.split(r'\b(?:заявки\s+на\s+исполнение|полезные\s+публикации)\b', plain, maxsplit=1, flags=re.I)[0]
+    # Metallportal's observed 'Срок выполнения' is delivery time, not
+    # a submission deadline. The portal's contact tariff is not a buyer contact.
+    metall = urllib.parse.urlsplit(canonical_url(url)).hostname == 'metallportal.com'
+    metall_headers = re.findall(r'\b(?:открыт|закрыт)\s*#\s*(\d+)\b', plain, re.I)
+    metall_verified = (metall and len(metall_headers) == 1
+                       and bool(re.search(r'\bсрок\s+выполнения\b.*?\bописание\b.*?\bконтакты\b', plain, re.I)))
     # Never qualify a listing or a page combining several RFQs as a single order.
     order_ids = set(re.findall(r'заказ\s*№\s*(\d+)', plain, flags=re.I))
     ambiguous_page = len(order_ids) > 1 or (
@@ -460,13 +510,16 @@ def rfq_details(url, html, now, title=''):
         plain = plain[:related.start()]
     normalized = plain.lower()
     scope_label = UNVERIFIED_SCOPE_LABELS.get(urllib.parse.urlsplit(url).hostname)
-    description = DESCRIPTION if scope_label is None else rf'\b{scope_label}\b'
+    if detal_verified or metall_verified:
+        scope_label = None
+    description = (r'\bописание\b' if metall_verified else
+                   DESCRIPTION if scope_label is None else rf'\b{scope_label}\b')
     descriptions = list(re.finditer(description, normalized))
     ambiguous_page = ambiguous_page or len(descriptions) > 1
     scope = ''
     if len(descriptions) == 1:
         tail = plain[descriptions[0].end():]
-        end = re.search(DESCRIPTION_END, tail, flags=re.I)
+        end = re.search(DESCRIPTION_END + (r'|\bконтактные\s+данные\b' if detal_verified else r'|\bконтакты\b' if metall_verified else ''), tail, flags=re.I)
         scope = (tail[:end.start()] if end else tail).strip(' :—-')
     lowered = scope.lower()
     date_end = r'(?![\w/-]|\.\d)'
@@ -495,6 +548,8 @@ def rfq_details(url, html, now, title=''):
         parse_date(value) for value in re.findall(
             r'\b(?:дата публикации|опубликовано)\s*:?\s*(' + DATE + ')' + date_end, normalized)
     }
+    if detal_verified:
+        publication_dates.add(parse_date(detal_headers[0].group(2)))
     if is_metalorders and expected:
         header = r'\bзаказ\s*№\s*' + expected.group(1) + r'\s+от\s+'
         for label in re.finditer(header, normalized):
@@ -512,6 +567,11 @@ def rfq_details(url, html, now, title=''):
         relevance += sum(1 for x in ('фрезер', 'точен', 'токар', 'корпус', 'крышк', 'плит') if x in lowered)
         relevance += 2 * bool(edm or (material and re.search(r'корпус|крышк', lowered)))
     hidden = any(b in plain.lower() for b in BLOCKS)
+    if metall_verified:
+        # Do not let supplier replies or portal footer provide buyer evidence.
+        hidden = hidden or 'показать контакты' in plain.lower()
+        deadline_verified = False
+        recent = False
     supplier_ad = bool(re.search(r'предлагаем услуги|оказываем услуги|принимаем заказы|ищем заказчиков|наше производство', lowered))
     sensitive_or_unknown = bool(re.search(
         r'военн|боеприпас|вооруж[её]н|оборонн|ракетн|двойн\w+ назначен|'
@@ -632,7 +692,7 @@ def load_state(metadata=None):
                 raise ValueError('Invalid pending entry')
         if metadata is not None:
             metadata.update({key: saved[key] for key in
-                             ('next_source', 'coverage_epochs', 'index_epochs', 'first_seen', 'unpublished_report', 'catalog_history', 'direct_pauses')
+                             ('next_source', 'coverage_epochs', 'index_epochs', 'first_seen', 'unpublished_report', 'catalog_history', 'direct_pauses', 'detal_deferred')
                              if key in saved})
         return 'restored', set(known) | set(history) | set(pending), history, set(baselines), pending
     except FileNotFoundError:
@@ -713,6 +773,10 @@ def run(now=None):
     if not isinstance(catalog_history, dict):
         catalog_history = {}
     catalog_seen = set()
+    detal_deferred = metadata.get('detal_deferred', {})
+    if not isinstance(detal_deferred, dict):
+        detal_deferred = {}
+    deferred_this_run = set()
     skipped_recent = 0
     robots_cache = {}
     indexes_opened = 0
@@ -800,6 +864,9 @@ def run(now=None):
                 errors.append({'source': key, 'error': 'No recognized order links; coverage unverified'})
             else:
                 next_baselines.add(key)
+            index_meta = detal_index_metadata(html, urls, now) if key == 'detalexpress' else {}
+            if key == 'detalexpress':
+                stats['index_publication_dates_recognized'] = len(index_meta)
             identities = {canonical_url(url) for url, _ in urls}
             index_card_ids[key] = identities
             first_observed = identities - known - observed
@@ -822,6 +889,21 @@ def run(now=None):
                 identity = canonical_url(url)
                 listed_ids.add(identity)
                 previous = history.get(identity, {})
+                index_record = index_meta.get(identity)
+                old_record = detal_deferred.get(identity)
+                if (index_record and (now - dt.date.fromisoformat(index_record['publication_date'])).days > DETAL_ARCHIVE_DAYS
+                        and not previous.get('eligible') and previous.get('commercial_decision') != 'manual_review'
+                        and not any(date > now.isoformat() for date in previous.get('deadline_dates', []))
+                        and (old_record is None or old_record.get('index_block_sha256') == index_record['index_block_sha256'])):
+                    detal_deferred[identity] = {**index_record, 'index_observed_utc': stats['index_observed_utc'],
+                                                'reason': 'old_publication_live_status_unverified'}
+                    pending.pop(identity, None)
+                    deferred_this_run.add(identity)
+                    continue
+                if index_record and old_record is not None:
+                    # Changed historical card must return to detail work; preserve
+                    # the original marker until successfully fetched.
+                    pending.setdefault(identity, [key, 0, None, False])
                 if identity in attempted_in_run:
                     if identity in pending:
                         stats['detail_errors'] += 1
@@ -909,6 +991,7 @@ def run(now=None):
                             {'title_profile_hint', 'attachment_profile_hint'} & set(result['rejection_reasons'])),
                     }
                     pending.pop(identity, None)
+                    detal_deferred.pop(identity, None)
                     if result['eligible_preliminary']:
                         result['new_since_previous_run'] = queued[3]
                         result['first_seen_utc'] = utc_epoch(first_seen.get(identity))
@@ -946,6 +1029,10 @@ def run(now=None):
     for key, stats in source_stats.items():
         listed_ids = source_card_ids[key]
         unresolved = listed_ids.intersection(pending)
+        if key == 'detalexpress':
+            stats['deferred_old_index_count'] = len(deferred_this_run)
+            if deferred_this_run:
+                stats['coverage_gaps'].append('historical_publication_live_status_unverified')
         stats['remaining_queue'] = (len(unresolved - attempted_in_run)
                                     if stats['index_opened'] and stats['links_found'] else None)
         stats['pending_retries'] = len(unresolved & attempted_in_run)
@@ -1028,8 +1115,8 @@ def run(now=None):
             'status': 'НЕ ПРИНЯТА — каталог, нужны покупатель, срок и ТЗ'})
     # Hard commercial rejections no longer occupy the active review queue.
     # Evidence remains in the report artifact and persistent history for deduplication.
-    archived_review_queue = [row for row in review_queue if set(row['commercial_reasons']) & HARD_REJECTIONS]
-    review_queue = [row for row in review_queue if not (set(row['commercial_reasons']) & HARD_REJECTIONS)]
+    archived_review_queue = [row for row in review_queue if set(row['commercial_reasons']) & HARD_REJECTIONS or row['url'] in detal_deferred]
+    review_queue = [row for row in review_queue if not (set(row['commercial_reasons']) & HARD_REJECTIONS) and row['url'] not in detal_deferred]
     review_queue.sort(key=lambda row: (row['profile_review_priority'], row['first_seen_utc'] or ''), reverse=True)
     subject_review_queue = [
         {'url': url, 'reasons': row['commercial_reasons'], 'evidence_sha256': row['evidence_sha256'],
@@ -1057,6 +1144,8 @@ def run(now=None):
               'skipped_recent': skipped_recent, 'rejection_counts': dict(rejection_counts),
               'source_stats': source_stats,
               'items': results, 'errors': errors, 'changed_cards': changes,
+              'deferred_old_index_count': len(deferred_this_run),
+              'deferred_old_index_archive': detal_deferred,
               'manual_review_queue': review_queue, 'manual_review_count': len(review_queue),
               'manual_review_blocked_count': len(archived_review_queue),
               'archived_review_count': len(archived_review_queue),
@@ -1079,7 +1168,7 @@ def run(now=None):
                   for key, base, _ in SOURCES if source_stats[key]['coverage_gaps']
               ]}
     metadata.update(coverage_epochs=coverage_epochs, index_epochs=index_epochs, first_seen=first_seen,
-                    catalog_history=catalog_history, direct_pauses=direct_pauses)
+                    catalog_history=catalog_history, direct_pauses=direct_pauses, detal_deferred=detal_deferred)
     state = make_state(known | observed, history, baselines | next_baselines, pending, metadata)
     write_atomic(STATE, {**state, 'unpublished_report': report})
     return publish_report(report, state)
@@ -1115,6 +1204,7 @@ def publish_report(report, state):
         'url', 'relevance', 'deadline_dates', 'new_since_previous_run',
         'eligible_preliminary', 'buyer_and_live_need_confirmed', 'details_changed', 'reactivated',
         'publication_date', 'first_seen_utc', 'observed_utc', 'source_card_format')} for row in report['items']]
+    log_report['deferred_old_index_count'] = report.get('deferred_old_index_count', 0)
     log_report['manual_review_count'] = report['manual_review_count']
     log_report['manual_review_blocked_count'] = report.get('manual_review_blocked_count')
     log_report['archived_review_count'] = report.get('archived_review_count', 0)
