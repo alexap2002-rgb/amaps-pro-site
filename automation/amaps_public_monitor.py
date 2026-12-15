@@ -1026,11 +1026,11 @@ def run(now=None):
             'commercial_reasons': ['buyer_identity_unverified', 'civil_end_use_unverified', 'live_demand_unverified'],
             'catalog_seen_this_run': identity in catalog_seen,
             'status': 'НЕ ПРИНЯТА — каталог, нужны покупатель, срок и ТЗ'})
-    # Свежие профильные проверки прежде старых записей; ничего не удаляем.
-    # Preserve all records and coverage gaps; actionable checks precede blocked ones.
-    review_queue.sort(key=lambda row: (
-        not bool(set(row['commercial_reasons']) & HARD_REJECTIONS),
-        row['profile_review_priority'], row['first_seen_utc'] or ''), reverse=True)
+    # Hard commercial rejections no longer occupy the active review queue.
+    # Evidence remains in the report artifact and persistent history for deduplication.
+    archived_review_queue = [row for row in review_queue if set(row['commercial_reasons']) & HARD_REJECTIONS]
+    review_queue = [row for row in review_queue if not (set(row['commercial_reasons']) & HARD_REJECTIONS)]
+    review_queue.sort(key=lambda row: (row['profile_review_priority'], row['first_seen_utc'] or ''), reverse=True)
     subject_review_queue = [
         {'url': url, 'reasons': row['commercial_reasons'], 'evidence_sha256': row['evidence_sha256'],
          'card_checked_utc': utc_epoch(row['checked_at']), 'retry_pending': url in pending,
@@ -1058,8 +1058,9 @@ def run(now=None):
               'source_stats': source_stats,
               'items': results, 'errors': errors, 'changed_cards': changes,
               'manual_review_queue': review_queue, 'manual_review_count': len(review_queue),
-              'manual_review_blocked_count': sum(bool(set(row['commercial_reasons']) & HARD_REJECTIONS)
-                                                 for row in review_queue),
+              'manual_review_blocked_count': len(archived_review_queue),
+              'archived_review_count': len(archived_review_queue),
+              'archived_review_queue': archived_review_queue,
               'subject_review_queue': subject_review_queue,
               'subject_review_count': len(subject_review_queue),
               'qualification_queue': qualification_queue,
@@ -1116,6 +1117,7 @@ def publish_report(report, state):
         'publication_date', 'first_seen_utc', 'observed_utc', 'source_card_format')} for row in report['items']]
     log_report['manual_review_count'] = report['manual_review_count']
     log_report['manual_review_blocked_count'] = report.get('manual_review_blocked_count')
+    log_report['archived_review_count'] = report.get('archived_review_count', 0)
     log_report['manual_review_queue'] = report['manual_review_queue']
     log_report['subject_review_queue'] = report.get('subject_review_queue', [])
     log_report['subject_review_count'] = report.get('subject_review_count', 0)
