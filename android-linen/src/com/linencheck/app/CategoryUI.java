@@ -50,13 +50,15 @@ final class CategoryUI {
  }
  void render(LinearLayout parent){LinearLayout c=a.card(parent,MainActivity.WHITE);a.add(c,a.t("ui_categories_title",21,MainActivity.INK,true),0);a.add(c,a.t("ui_edit_hint",13,MainActivity.MUTED,false),5);
  for(String g:groups()){LinearLayout body=a.col();body.setVisibility(View.GONE);
-   LinearLayout head=item(null,g,"⌄",()->body.setVisibility(body.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE),0);
+   LinearLayout head=item(null,g,mode==MainActivity.PERSONAL?a.money(total(g,null))+"  ⌄":"⌄",()->body.setVisibility(body.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE),0);
    head.setOnLongClickListener(v->{edit(null,g,()->a.show(mode));return true;});a.add(c,head,7);a.add(c,body,0);
-   Runnable[] refresh=new Runnable[1];refresh[0]=()->{body.removeAllViews();for(String sub:subs(g)){LinearLayout child=item(g,sub,"＋",()->a.expenseDialog(mode,g,sub),1);child.setOnLongClickListener(v->{edit(g,sub,refresh[0]);return true;});a.add(body,child,1);}
+   Runnable[] refresh=new Runnable[1];refresh[0]=()->{body.removeAllViews();for(String sub:subs(g)){LinearLayout child=item(g,sub,mode==MainActivity.PERSONAL?a.money(total(g,sub))+"  ›":"＋",()->{if(mode==MainActivity.PERSONAL)detail(g,sub);else a.expenseDialog(mode,g,sub);},1);child.setOnLongClickListener(v->{edit(g,sub,refresh[0]);return true;});a.add(body,child,1);}
    a.add(body,a.button("ui_add_own",()->addDialog(g,refresh[0]),false),4);
    a.add(body,a.button("ui_add_expense",()->a.expenseDialog(mode,g,""),false),4);};refresh[0].run();}
  a.add(c,a.button("ui_add_category",()->addDialog(null,()->a.show(mode)),false),9);a.add(c,a.button("ui_restore",this::restore,false),5);
  }
+ java.math.BigDecimal total(String g,String sub){java.math.BigDecimal n=java.math.BigDecimal.ZERO;org.json.JSONArray rows=a.personalData();for(int i=0;i<rows.length();i++){org.json.JSONObject x=rows.optJSONObject(i);if(x==null||!x.optBoolean("paid")||!x.optString("date").startsWith(a.personalMonth+"-")||!g.equals(CategoryData.existing(x.optString("category")))||sub!=null&&!sub.equals(x.optString("subcategory")))continue;try{n=n.add(Finance.amount(x.optString("sum")));}catch(Exception ignored){}}return n;}
+ void detail(String g,String sub){LinearLayout f=a.col();f.setPadding(a.dp(18),a.dp(6),a.dp(18),a.dp(12));a.line(f,a.personalMonth,a.money(total(g,sub)),MainActivity.INK);org.json.JSONArray rows=a.personalData();for(int i=rows.length()-1;i>=0;i--){org.json.JSONObject x=rows.optJSONObject(i);if(x==null||!x.optBoolean("paid")||!x.optString("date").startsWith(a.personalMonth+"-")||!g.equals(CategoryData.existing(x.optString("category")))||!sub.equals(x.optString("subcategory")))continue;a.line(f,x.optString("title")+" · "+x.optString("date"),a.money(Finance.amount(x.optString("sum"))),MainActivity.INK);}ScrollView sc=new ScrollView(a);sc.addView(f);new AlertDialog.Builder(a).setTitle(label(g,sub)).setView(sc).setNegativeButton(a.tr("back"),null).setPositiveButton(a.tr("ui_add_expense"),(d,n)->a.expenseDialog(mode,g,sub)).show();}
  final class Selection{
    final Spinner group,sub;List<String> gs,ss;String preferred,initialGroup,lastGroup="";
    Selection(LinearLayout f,String g,String s){group=new Spinner(a);sub=new Spinner(a);preferred=s;initialGroup=g;
