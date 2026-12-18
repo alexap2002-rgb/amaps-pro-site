@@ -1,8 +1,8 @@
 package com.linencheck.app;
-import android.app.Activity;
+
+import android.app.*;
 import android.os.Bundle;
-import android.content.Intent;
-import android.graphics.Color;
+import android.content.*;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -10,54 +10,95 @@ import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.view.*;
 import android.widget.*;
+import android.text.InputType;
+import org.json.*;
 import java.io.*;
 import java.nio.*;
 import java.nio.charset.*;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.*;
 
 public final class MainActivity extends Activity {
- static final int GREEN=0xff145b4a,DARK=0xff172c28,MUTED=0xff526860,BG=0xffeff4f1,WHITE=0xffffffff,ALERT=0xff8a4023;
- final String[] files=new String[3], names=new String[3];
- final String[] labels={"Тарифы","Подтверждённые накладные","Счёт / акт"};
- LinearLayout root, results; TextView status; Button export; final TextView[] fileLabels=new TextView[3]; Audit.Result report; boolean demo; String exportText;
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(GREEN);getWindow().setNavigationBarColor(GREEN);build();}
+ static final int NAVY=0xff121e2c, INK=0xff152334, MUTED=0xff526273, BG=0xfff1f5f8, WHITE=0xffffffff, GREEN=0xff146951, TEAL=0xffdcefe9, BLUE=0xff315fd3, PALE=0xffe6edfc, AMBER=0xff925410;
+ static final int HOME=0,PERSONAL=1,SMALL=2,MEDIUM=3,PACKAGES=4,TAX=5;
+ int page=HOME, pickingMode=SMALL; LinearLayout root; String exportText;
+ final Business[] spaces={new Business(),new Business()};
+ static final class Business {final String[] data=new String[3], names=new String[3]; Audit.Result report;boolean demo;String note="Выберите три CSV или откройте демонстрацию.";}
+ final String[] fileTitles={"Договор / тарифы","Накладные","Счёт / акт"};
+ final String[] categories={"ЖКХ","Продукты","Транспорт","Связь","Здоровье","Дом и семья","Прочее"};
+ String personalMonth=YearMonth.now().toString();
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(NAVY);getWindow().setNavigationBarColor(NAVY);if(b!=null){page=b.getInt("page",HOME);pickingMode=b.getInt("pick",SMALL);personalMonth=b.getString("month",personalMonth);}show(page);}
+ @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);b.putInt("pick",pickingMode);b.putString("month",personalMonth);}
  int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
- TextView text(String s,int size,int c,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(c);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
- GradientDrawable bg(int c){GradientDrawable b=new GradientDrawable();b.setColor(c);b.setCornerRadius(dp(14));return b;}
+ TextView t(String s,int size,int c,boolean bold){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(c);if(bold)v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return v;}
+ GradientDrawable bg(int color,int radius){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(radius));return b;}
  LinearLayout col(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
  void add(LinearLayout p,View v,int gap){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(gap);p.addView(v,lp);}
- LinearLayout card(LinearLayout p){LinearLayout c=col();c.setPadding(dp(16),dp(15),dp(16),dp(15));c.setBackground(bg(WHITE));add(p,c,12);return c;}
- Button button(String s,Runnable action,boolean primary){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(primary?WHITE:GREEN);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(primary?GREEN:0xffe1eee7));b.setOnClickListener(v->action.run());return b;}
- void build(){
-  ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);root=col();root.setPadding(dp(18),dp(22),dp(18),dp(32));sc.addView(root);setContentView(sc);
-  add(root,text("LINENCHECK",15,GREEN,true),0);add(root,text("Контроль расходов",30,DARK,true),8);add(root,text("Сверьте счета с тарифами и фактическими объёмами. Документы не отправляются в интернет.",16,MUTED,false),6);
-  LinearLayout in=card(root);add(in,text("Документы",21,DARK,true),0);
-  for(int i=0;i<3;i++){final int k=i;add(in,text(labels[i],16,DARK,true),14);fileLabels[i]=text("Файл не выбран",14,MUTED,false);add(in,fileLabels[i],2);add(in,button("Выбрать CSV",()->pick(k),false),4);add(in,button("Сохранить шаблон",()->save("linencheck-"+k+".csv","\uFEFF"+Audit.HEAD[k]+"\n"),false),0);}
-  add(in,button("Проверить документы",()->runAudit(false),true),14);add(in,button("Демонстрация",()->runAudit(true),false),4);add(in,button("Очистить данные",()->clear(),false),4);
-  status=text("Загрузите три CSV или откройте демонстрацию.",15,MUTED,false);add(in,status,8);
-  LinearLayout hint=card(root);add(hint,text("Формат данных",17,DARK,true),0);add(hint,text("CSV UTF-8, разделитель ;. Скачайте шаблоны. Период YYYY-MM. Код товара и поставщика должны совпадать, единица кг или шт. Одинаковая валюта и база НДС; все накладные за период должны быть включены. Скидки/доплаты вне тарифа отдельно.",14,MUTED,false),6);
-  results=card(root);render();
+ LinearLayout card(LinearLayout p,int color){LinearLayout c=col();c.setPadding(dp(16),dp(16),dp(16),dp(16));c.setBackground(bg(color,16));add(p,c,12);return c;}
+ TextView button(String title,Runnable action,boolean primary){TextView b=t(title,15,primary?WHITE:GREEN,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(12),dp(13),dp(12),dp(13));b.setMinHeight(dp(48));b.setBackground(bg(primary?GREEN:TEAL,12));b.setClickable(true);b.setFocusable(true);b.setOnClickListener(v->action.run());return b;}
+ void line(LinearLayout p,String label,String val,int color){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setOrientation(LinearLayout.HORIZONTAL);TextView l=t(label,14,MUTED,false),r=t(val,16,color,true);l.setPadding(0,0,dp(8),0);row.addView(l,new LinearLayout.LayoutParams(0,-2,1));row.addView(r,new LinearLayout.LayoutParams(-2,-2));add(p,row,10);}
+ void show(int target){page=target;ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);root=col();root.setPadding(dp(18),dp(16),dp(18),dp(30));sc.addView(root);setContentView(sc);
+  if(target!=HOME)add(root,button(target==TAX?"‹ Средний бизнес":"‹ Все разделы",()->show(target==TAX?MEDIUM:HOME),false),0);
+  switch(target){case PERSONAL:personal();break;case SMALL:case MEDIUM:business(target);break;case TAX:tax();break;case PACKAGES:packages();break;default:home();}
  }
- void clear(){for(int i=0;i<3;i++){files[i]=null;names[i]=null;fileLabels[i].setText("Файл не выбран");}report=null;demo=false;exportText=null;status.setText("Данные очищены.");render();}
- void pick(int k){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,100+k);}
+ void heading(String title,String summary){add(root,t(title,30,INK,true),14);add(root,t(summary,15,MUTED,false),5);}
+ void home(){LinearLayout top=card(root,NAVY);add(top,t("ФинКонтроль",18,0xffa0d4c3,true),0);add(top,t("Контроль расходов",30,WHITE,true),10);add(top,t("Выберите отдельное пространство. Данные не смешиваются.",15,0xffc7d2df,false),8);
+  segment("Личное", "ЖКХ, покупки, связь и другие расходы", "Личный журнал • начисления • отметки об оплате",PERSONAL,GREEN,TEAL);
+  segment("Малый бизнес","Счета, накладные, акты","Сверка с договором • расхождения • отчёт",SMALL,BLUE,PALE);
+  segment("Средний бизнес","Документы, НДС и налоговые сценарии","Отдельная сверка • калькуляторы • контроль",MEDIUM,0xff925410,0xffffedcf);
+  add(root,button("Сравнить пакеты",()->show(PACKAGES),false),18);add(root,t("Пилот 0.2 • Без банковского доступа и списаний",13,MUTED,false),14);
+ }
+ void segment(String title,String sub,String detail,int target,int color,int pale){LinearLayout c=card(root,WHITE);TextView badge=t(title,23,color,true);add(c,badge,0);add(c,t(sub,16,INK,true),7);add(c,t(detail,14,MUTED,false),6);TextView open=t("Открыть раздел",15,color,true);open.setPadding(dp(12),dp(12),dp(12),dp(12));open.setBackground(bg(pale,10));add(c,open,12);c.setClickable(true);c.setFocusable(true);c.setOnClickListener(v->show(target));}
+ String money(BigDecimal n){return n==null?"—":n.setScale(2).toPlainString().replace('.',',')+" ₽";}
+ JSONArray personalData(){try{return new JSONArray(getSharedPreferences("personal_v2",MODE_PRIVATE).getString("expenses","[]"));}catch(Exception e){return new JSONArray();}}
+ boolean savePersonal(JSONArray a){return getSharedPreferences("personal_v2",MODE_PRIVATE).edit().putString("expenses",a.toString()).commit();}
+ void personal(){heading("Личные расходы","ЖКХ и повседневные траты. Оплата отмечается вручную.");
+  JSONArray a=personalData();BigDecimal total=BigDecimal.ZERO,unpaid=BigDecimal.ZERO,paid=BigDecimal.ZERO;
+  for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x==null||!x.optString("date").startsWith(personalMonth+"-"))continue;try{BigDecimal price=Finance.amount(x.getString("sum"));total=total.add(price);if(x.optBoolean("paid"))paid=paid.add(price);else unpaid=unpaid.add(price);}catch(Exception ignored){}}
+  LinearLayout overview=card(root,NAVY);add(overview,t("Расходы • "+personalMonth,14,0xffc7d2df,true),0);add(overview,t(money(total),32,WHITE,true),8);add(overview,t("К оплате "+money(unpaid)+"   •   Оплачено "+money(paid),15,0xffc7d2df,false),8);
+  LinearLayout controls=card(root,WHITE);add(controls,button("Добавить расход / начисление",()->personalDialog(),true),0);add(controls,button("Выбрать месяц",()->monthDialog(),false),5);
+  add(root,t("Операции",21,INK,true),20);int found=0;for(int i=a.length()-1;i>=0;i--){JSONObject x=a.optJSONObject(i);if(x==null||!x.optString("date").startsWith(personalMonth+"-"))continue;found++;final String id=x.optString("id");LinearLayout c=card(root,WHITE);add(c,t(x.optString("category")+"  •  "+x.optString("title"),16,INK,true),0);line(c,x.optString("date"),money(Finance.amount(x.optString("sum"))),INK);boolean isPaid=x.optBoolean("paid");add(c,t(isPaid?"Оплачено (ручная отметка)":"Ожидает оплаты",14,isPaid?GREEN:AMBER,true),7);add(c,button(isPaid?"Отменить отметку":"Отметить оплачено",()->changePersonal(id,false),false),6);TextView del=t("Удалить запись",13,MUTED,false);del.setPadding(0,dp(10),0,dp(6));del.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Удалить расход?").setMessage("Запись исчезнет из личного журнала. Банковская операция не изменится.").setNegativeButton("Отмена",null).setPositiveButton("Удалить",(dialog,n)->changePersonal(id,true)).show());add(c,del,0);}
+  if(found==0){LinearLayout c=card(root,WHITE);add(c,t("Нет записей за этот месяц",16,MUTED,false),0);}
+  add(root,t("Это личный журнал, не платёжный сервис. Хранение локальное, без облака.",13,MUTED,false),16);
+ }
+ EditText field(String hint,String initial,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(INK);e.setTextSize(16);e.setHint(hint);e.setText(initial);e.setInputType(type);return e;}
+ void monthDialog(){EditText m=field("ГГГГ-ММ",personalMonth,InputType.TYPE_CLASS_TEXT);AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Месяц").setView(m).setNegativeButton("Отмена",null).setPositiveButton("Показать",null).create();dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(b->{try{personalMonth=YearMonth.parse(m.getText()).toString();dialog.dismiss();show(PERSONAL);}catch(Exception x){m.setError("ГГГГ-ММ");}}));dialog.show();}
+ void personalDialog(){LinearLayout f=col();f.setPadding(dp(20),dp(8),dp(20),dp(8));Spinner cat=new Spinner(this);cat.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,categories));add(f,t("Категория",14,MUTED,true),6);add(f,cat,0);EditText title=field("Название, например Электроэнергия","",InputType.TYPE_CLASS_TEXT),sum=field("Сумма, ₽","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL),date=field("ГГГГ-ММ-ДД",LocalDate.now().toString(),InputType.TYPE_CLASS_TEXT);add(f,title,8);add(f,sum,8);add(f,date,8);CheckBox paid=new CheckBox(this);paid.setText("Уже оплачено");add(f,paid,6);TextView err=t("",14,AMBER,true);add(f,err,6);
+  AlertDialog d=new AlertDialog.Builder(this).setTitle("Новая запись").setView(f).setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null).create();d.setOnShowListener(v->d.getButton(-1).setOnClickListener(b->{try{String n=title.getText().toString().trim();if(n.isEmpty()||n.length()>150)throw new IllegalArgumentException("Название от 1 до 150 символов");String dt=Finance.date(date.getText().toString());BigDecimal price=Finance.amount(sum.getText().toString());JSONObject item=new JSONObject().put("id",UUID.randomUUID().toString()).put("title",n).put("category",cat.getSelectedItem().toString()).put("sum",price.toPlainString()).put("date",dt).put("paid",paid.isChecked());JSONArray a=personalData();a.put(item);if(!savePersonal(a))throw new IOException("Не удалось сохранить");personalMonth=dt.substring(0,7);d.dismiss();show(PERSONAL);}catch(Exception e){err.setText("Проверьте данные: "+e.getMessage());}}));d.show();}
+ void changePersonal(String id,boolean delete){try{JSONArray a=personalData(),b=new JSONArray();for(int i=0;i<a.length();i++){JSONObject x=a.getJSONObject(i);if(id.equals(x.optString("id"))){if(delete)continue;x.put("paid",!x.optBoolean("paid"));}b.put(x);}if(!savePersonal(b))throw new IOException("Не удалось сохранить");show(PERSONAL);}catch(Exception e){Toast.makeText(this,"Ошибка сохранения",Toast.LENGTH_LONG).show();}}
+ Business state(int p){return spaces[p-SMALL];}
+ void business(int mode){Business b=state(mode);heading(mode==SMALL?"Малый бизнес":"Средний бизнес","Счета, накладные и акты в отдельном рабочем пространстве.");
+  if(mode==MEDIUM){LinearLayout taxCard=card(root,PALE);add(taxCard,t("НДС и налоги",21,INK,true),0);add(taxCard,t("Расчёт суммы по заданной ставке. Не декларация.",14,MUTED,false),6);add(taxCard,button("Открыть калькуляторы",()->show(TAX),true),10);}
+  LinearLayout docs=card(root,WHITE);add(docs,t("Сверка документов",21,INK,true),0);for(int i=0;i<3;i++){final int k=i;add(docs,t(fileTitles[i],16,INK,true),14);add(docs,t(b.names[i]==null?"Не загружен":b.names[i],14,MUTED,false),3);add(docs,button("Выбрать CSV",()->pick(mode,k),false),5);TextView template=t("Скачать шаблон",14,GREEN,true);template.setPadding(0,dp(10),0,dp(5));template.setOnClickListener(v->save("fincontrol-template-"+k+".csv","\uFEFF"+Audit.HEAD[k]+"\n"));add(docs,template,0);}
+  add(docs,button("Проверить документы",()->audit(mode,false),true),15);add(docs,button("Демонстрация",()->audit(mode,true),false),6);add(docs,button("Очистить только этот раздел",()->{spaces[mode-SMALL]=new Business();show(mode);},false),6);add(docs,t(b.note,14,AMBER,false),9);
+  if(b.report!=null)report(mode,b);LinearLayout hint=card(root,WHITE);add(hint,t("Требования к CSV",17,INK,true),0);add(hint,t("UTF-8; разделитель ;. Одинаковые коды, период YYYY-MM, единицы кг, шт, л, м, м², м³, ч, усл или компл, валюта и база НДС. Скидки и доплаты вне тарифа отдельно. Сверка пока только по структурированным данным.",14,MUTED,false),8);
+ }
+ void audit(int mode,boolean demo){Business b=state(mode);b.report=null;b.demo=demo;try{b.report=Audit.check(demo?Audit.SAMPLE:b.data);b.note=demo?"Демо: синтетические данные, не реальная экономия.":"Сверка выполнена.";}catch(Exception e){b.note="Не выполнено: "+e.getMessage();}show(mode);}
+ void report(int mode,Business b){Audit.Result r=b.report;LinearLayout c=card(root,NAVY);add(c,t(b.demo?"Демонстрация • расхождения":"Положительные отклонения",14,0xffc7d2df,true),0);add(c,t(money(r.over),32,WHITE,true),7);add(c,t("Не подтверждённая переплата",14,0xffc7d2df,false),4);add(c,t("Начислено "+money(r.billed)+"\nОжидалось "+money(r.expected)+"\nОтрицательные отклонения "+money(r.under),15,WHITE,false),10);add(c,t("Сопоставлено "+r.comparable+" из "+r.lines.size()+" • требуют внимания "+r.issues,13,0xffc7d2df,false),12);
+  add(root,button("Сохранить отчёт CSV",()->save("fincontrol-"+(mode==SMALL?"small":"medium")+(b.demo?"-demo":"-report")+".csv",Audit.export(r,b.demo)),true),10);
+  int n=0;for(Audit.Line a:r.lines){if(++n>200)break;LinearLayout x=card(root,WHITE);add(x,t(a.item,17,INK,true),0);add(x,t(a.supplier+" • "+a.period,13,MUTED,false),3);add(x,t(a.status,15,a.status.equals("Совпадает")?GREEN:AMBER,true),7);line(x,"Начислено",money(a.billed),INK);line(x,"Ожидалось",money(a.expected),INK);line(x,"Разница",money(a.delta),AMBER);add(x,t(a.refs,12,MUTED,false),10);}if(r.lines.size()>200)add(root,t("Показано 200 позиций, все позиции в CSV.",13,MUTED,false),6);
+ }
+ void tax(){heading("НДС и налоги","Арифметический сценарий по введённым данным. Ставку и налоговую базу определяет пользователь или бухгалтер.");
+  LinearLayout v=card(root,WHITE);add(v,t("НДС",22,INK,true),0);Spinner method=new Spinner(this);method.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Начислить НДС сверху","Выделить НДС из суммы"}));add(v,method,10);EditText sum=field("Сумма, ₽","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL),rate=field("Применимая ставка, %","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);add(v,sum,8);add(v,rate,8);TextView result=t("Введите сумму и ставку.",16,INK,true);add(v,button("Рассчитать НДС",()->{try{BigDecimal[] a=Finance.vat(Finance.amount(sum.getText().toString()),Finance.rate(rate.getText().toString()),method.getSelectedItemPosition()==1);result.setText("Без НДС: "+money(a[0])+"\nНДС: "+money(a[1])+"\nС НДС: "+money(a[2]));}catch(Exception e){result.setText("Ошибка: "+e.getMessage());}},true),12);add(v,result,12);
+  LinearLayout n=card(root,WHITE);add(n,t("Оценка налоговой нагрузки",22,INK,true),0);EditText base=field("Налоговая база, ₽","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL),nr=field("Применимая ставка, %","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);add(n,base,8);add(n,nr,8);TextView out=t("Введите базу и ставку.",16,INK,true);add(n,button("Оценить нагрузку",()->{try{out.setText("Расчётная сумма: "+money(Finance.mul(Finance.amount(base.getText().toString()),Finance.rate(nr.getText().toString()))));}catch(Exception e){out.setText("Ошибка: "+e.getMessage());}},true),12);add(n,out,10);
+  add(root,t("Не рассчитывает итоговые обязательства, вычеты, льготы, авансы и декларации. Проверяйте применимость ставки и базы. Отправки в ФНС нет.",14,AMBER,false),16);
+ }
+ void packages(){heading("Пакеты","Предлагаемые цены для проверки спроса. Оплата и лицензирование в пилоте не подключены.");
+  pack("Личное","0 ₽","Ручной журнал, категории, месячные итоги, отметки об оплате.","Доступно в пилоте.");
+  pack("Личное Плюс","199 ₽ / мес.","В перспективе: распознавание квитанций, напоминания, лимиты и семейный бюджет.","Будущие функции, не реализованы.");
+  pack("Бизнес","1 490 ₽ / мес.","Сверка счетов, накладных и актов, отчёт CSV. В будущем: XLSX, OCR и шаблоны поставщиков.","Сверка CSV доступна; автоматический импорт в разработке.");
+  pack("Бизнес Про","4 990 ₽ / мес.","Всё из Бизнес, отдельные расчёты НДС и налога по заданной ставке. В будущем: несколько организаций, учётная интеграция, автоматические отчёты.","Калькуляторы доступны; интеграции и полноценный налоговый учёт не реализованы.");
+ }
+ void pack(String name,String price,String desc,String status){LinearLayout c=card(root,WHITE);add(c,t(name,20,INK,true),0);add(c,t(price,27,GREEN,true),5);add(c,t(desc,15,INK,false),8);add(c,t(status,13,MUTED,false),10);}
+ void pick(int mode,int k){pickingMode=mode;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,100+k);}
  String filename(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "CSV";}
  String read(Uri u)throws Exception{try(InputStream in=getContentResolver().openInputStream(u);ByteArrayOutputStream o=new ByteArrayOutputStream()){if(in==null)throw new IOException("Файл не открыт");byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(o.size()+n>5000000)throw new IOException("Максимум 5 МБ");o.write(b,0,n);}return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(o.toByteArray())).toString();}}
  void save(String name,String value){exportText=value;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/csv");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,200);}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null){if(request==200)exportText=null;return;}Uri u=data.getData();
-  try{if(request>=100&&request<103){int k=request-100;report=null;demo=false;files[k]=null;names[k]=null;fileLabels[k].setText("Файл не выбран");render();String content=read(u);Audit.parse(content,k);files[k]=content;names[k]=filename(u);fileLabels[k].setText(names[k]);status.setText("Файл принят. Запустите сверку.");}
-  else if(request==200&&exportText!=null){try(OutputStream out=getContentResolver().openOutputStream(u,"w")){if(out==null)throw new IOException("Запись недоступна");out.write(exportText.getBytes(StandardCharsets.UTF_8));}exportText=null;status.setText("CSV сохранён.");}}
-  catch(Exception e){exportText=null;status.setText("Ошибка: "+e.getMessage());}
- }
- void runAudit(boolean useDemo){report=null;demo=useDemo;render();try{report=Audit.check(useDemo?Audit.SAMPLE:files);status.setText(useDemo?"Синтетические данные: не реальная экономия.":"Сверка выполнена.");render();}catch(Exception e){status.setText("Сверка не выполнена: "+e.getMessage());}}
- String money(BigDecimal n){return n==null?"—":n.setScale(2).toPlainString().replace('.',',')+" ₽";}
- void render(){results.removeAllViews();add(results,text("Результат сверки",21,DARK,true),0);if(report==null){add(results,text("Нет отчёта. Начните с демонстрации или загрузите документы.",15,MUTED,false),8);return;}
-  if(demo)add(results,text("ДЕМО • Синтетические данные",14,ALERT,true),4);
-  add(results,text(money(report.over),32,GREEN,true),14);add(results,text("Положительные отклонения, не подтверждённая переплата",14,MUTED,false),0);
-  add(results,text("Начислено: "+money(report.billed)+"\nОжидалось: "+money(report.expected)+"\nОтрицательные отклонения: "+money(report.under),16,DARK,false),12);
-  add(results,text("Сопоставлено "+report.comparable+" из "+report.lines.size()+" • требуют внимания "+report.issues+"\nНесопоставимые строки не входят в денежные итоги.",14,MUTED,false),8);
-  add(results,button("Сохранить полный отчёт CSV",()->save(demo?"LinenCheck-demo.csv":"LinenCheck-report.csv",Audit.export(report,demo)),true),10);
-  int count=0;for(Audit.Line a:report.lines){if(++count>200)break;LinearLayout c=col();c.setPadding(dp(12),dp(12),dp(12),dp(12));c.setBackground(bg(0xffedf4ef));add(results,c,8);add(c,text(a.item,17,DARK,true),0);add(c,text(a.supplier+" • "+a.period,13,MUTED,false),3);add(c,text(a.status,15,a.status.equals("Совпадает")?GREEN:ALERT,true),5);add(c,text("Начислено "+money(a.billed)+" | ожидалось "+money(a.expected)+"\nРазница "+money(a.delta),14,DARK,false),5);add(c,text(a.refs,12,MUTED,false),5);}
-  if(report.lines.size()>200)add(results,text("Показано 200 позиций. Все позиции доступны в отчёте.",14,MUTED,false),8);
-  add(results,text("Не оплачивает счета и не направляет претензии. Расхождения проверяет ответственный сотрудник.",13,MUTED,false),12);
+  try{if(request>=100&&request<103){int k=request-100;Business b=state(pickingMode);b.report=null;b.demo=false;b.data[k]=null;b.names[k]=null;String csv=read(u);Audit.parse(csv,k);b.data[k]=csv;b.names[k]=filename(u);b.note="Файл принят. Запустите сверку.";show(pickingMode);}
+   else if(request==200&&exportText!=null){try(OutputStream out=getContentResolver().openOutputStream(u,"w")){if(out==null)throw new IOException("Запись недоступна");out.write(exportText.getBytes(StandardCharsets.UTF_8));}exportText=null;Toast.makeText(this,"CSV сохранён",Toast.LENGTH_SHORT).show();}}
+  catch(Exception e){exportText=null;if(request>=100&&request<103){state(pickingMode).note="Ошибка: "+e.getMessage();show(pickingMode);}else Toast.makeText(this,"Ошибка: "+e.getMessage(),Toast.LENGTH_LONG).show();}
  }
 }
