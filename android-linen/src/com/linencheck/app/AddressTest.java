@@ -1,0 +1,5 @@
+package com.linencheck.app;
+final class AddressTest {
+ static int n;static void check(boolean b){if(!b)throw new AssertionError("case "+n);n++;}
+ public static void main(String[] args){check(AddressData.options("RU",null).contains("Московская область"));check(AddressData.options("RU","Московская область").contains("Химки"));check(!AddressData.options("RU","Тверская область").contains("Химки"));check(AddressData.options("RU","Unknown").isEmpty());check(AddressData.options("XX",null).isEmpty());check(AddressData.same(" Москва ","москва"));check(!AddressData.same("Москва","Химки"));for(String lang:LocaleText.CODES)for(String key:new String[]{"addr_choose_or_type","addr_type","addr_hint","m_single_zone","audit_start","audit_error","table_instructions","table_saved","audit_match","tax_result"})check(!LocaleText.tr(lang,key).equals(key));for(String lang:LocaleText.CODES)check(!LocaleText.tr(lang,"Выбрать CSV").contains("CSV"));System.out.println("PASS: "+n+" address and user-facing language checks");}
+}

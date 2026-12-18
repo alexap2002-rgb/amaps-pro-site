@@ -40,13 +40,13 @@ final class CategoryUI {
  }
  void addDialog(String group,Runnable done){EditText name=a.field("ui_category_name","",android.text.InputType.TYPE_CLASS_TEXT);
  LinearLayout f=a.col();f.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(8));a.add(f,name,0);
- AlertDialog d=new AlertDialog.Builder(a).setTitle(a.tr(group==null?"ui_add_category":"ui_add_own")).setView(f).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
- d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{if(!addName(group,name.getText().toString()))throw new IllegalArgumentException();d.dismiss();done.run();}catch(Exception e){name.setError(a.tr("ui_duplicate_name"));}}));d.show();}
+ AlertDialog d=new AlertDialog.Builder(a).setTitle(a.tr(group==null?"ui_add_category":"ui_add_own")).setView(a.formScroll(f)).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
+ d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{if(!addName(group,name.getText().toString()))throw new IllegalArgumentException();d.dismiss();done.run();}catch(Exception e){name.setError(a.tr("ui_duplicate_name"));}}));d.show();d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
  LinearLayout item(String parent,String key,String right,Runnable open,int level){
    LinearLayout r=Visuals.row(a);r.setPadding(a.dp(level==0?10:17),a.dp(10),a.dp(10),a.dp(10));r.setMinimumHeight(a.dp(50));Visuals.ripple(a,r,a.bg(level==0?0xfff8f8fc:0xffffffff,12));r.setOnClickListener(v->open.run());
    TextView i=a.t(icon(key),22,MainActivity.INK,false);i.setGravity(Gravity.CENTER);r.addView(i,new LinearLayout.LayoutParams(a.dp(38),-2));
    TextView t=a.t(label(parent,key),level==0?17:15,MainActivity.INK,level==0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
-   TextView arrow=a.t(right,16,MainActivity.MUTED,false);r.addView(arrow,new LinearLayout.LayoutParams(-2,-2));return r;
+   TextView arrow=a.t(right,16,MainActivity.MUTED,false);arrow.setGravity(Gravity.END);r.addView(arrow,new LinearLayout.LayoutParams(0,-2,1));return r;
  }
  void render(LinearLayout parent){LinearLayout c=a.card(parent,MainActivity.WHITE);a.add(c,a.t("ui_categories_title",21,MainActivity.INK,true),0);a.add(c,a.t("ui_edit_hint",13,MainActivity.MUTED,false),5);
  for(String g:groups()){LinearLayout body=a.col();body.setVisibility(View.GONE);

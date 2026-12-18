@@ -6,7 +6,46 @@ final class LocaleText {
  static final Map<String,String[]> DATA=new HashMap<>();
  static void add(String key,String row){String[] x=row.split("\\|",-1);if(x.length!=7)throw new IllegalArgumentException(key);DATA.put(key,x);}
  static String tr(String code,String key){int i=Arrays.asList(CODES).indexOf(code);String[] x=DATA.get(key);return x==null?key:x[Math.max(i,0)];}
+ static String auditDetail(String lang,String value){if(lang.equals("ru"))return value;String d=value.replace("Проверить: ","").replace("Расхождение: ","");for(String k:new String[]{"Неизвестная единица","Нет ID строки","Повтор ID","Дробное количество в штуках","Ошибка умножения в счёте","Нет подтверждённой накладной","Нет строки счёта","Единицы различаются","Несколько тарифов","Нет тарифа","Некорректное число","объём","тариф","сумма"})d=d.replace(k,tr(lang,k));return d;}
  static {
+ add("Некорректное число","Некорректное число|Invalid number|Número no válido|Ungültige Zahl|Nombre invalide|Numero non valido|数字无效");
+ add("Единицы различаются","Единицы различаются|Units differ|Unidades distintas|Einheiten verschieden|Unités différentes|Unità diverse|单位不同");
+ add("Нет строки счёта","Нет строки счёта|Missing invoice line|Falta línea de factura|Rechnungsposition fehlt|Ligne de facture absente|Voce fattura mancante|缺少发票行");
+ add("Нет подтверждённой накладной","Нет подтверждённой накладной|Missing delivery note|Falta albarán|Lieferschein fehlt|Bon de livraison absent|Documento di trasporto mancante|缺少送货单");
+ add("Несколько тарифов","Несколько тарифов|Multiple rates|Varias tarifas|Mehrere Tarife|Plusieurs tarifs|Più tariffe|多个费率");
+ add("Нет тарифа","Нет тарифа|No rate|Sin tarifa|Kein Tarif|Tarif absent|Tariffa mancante|无费率");
+ add("Ошибка умножения в счёте","Ошибка расчёта в счёте|Invoice calculation error|Error de cálculo en factura|Rechenfehler in Rechnung|Erreur de calcul de facture|Errore di calcolo in fattura|账单计算错误");
+ add("Дробное количество в штуках","Дробное количество в штуках|Fractional item count|Cantidad fraccionaria|Stückzahl nicht ganzzahlig|Nombre de pièces fractionnaire|Numero pezzi frazionario|件数非整数");
+ add("Повтор ID","Повтор номера|Duplicate ID|Número duplicado|Doppelte Nummer|Numéro en double|Numero duplicato|编号重复");
+ add("Нет ID строки","Нет номера строки|Missing row ID|Falta número de fila|Zeilennummer fehlt|Numéro de ligne manquant|Numero riga mancante|缺少行编号");
+ add("Неизвестная единица","Неизвестная единица|Unknown unit|Unidad desconocida|Unbekannte Einheit|Unité inconnue|Unità sconosciuta|未知单位");
+ add("сумма","сумма|amount|importe|Betrag|montant|importo|金额");
+ add("тариф","тариф|rate|tarifa|Tarif|tarif|tariffa|费率");
+ add("объём","объём|quantity|cantidad|Menge|quantité|quantità|数量");
+ add("Не рассчитывает итоговые обязательства, вычеты, льготы, авансы и декларации. Проверяйте применимость ставки и базы. Отправки в ФНС нет.","Не рассчитывает итоговые обязательства, вычеты и льготы. Проверьте ставку и базу. Данные в налоговую не отправляются.|Does not calculate final liabilities, deductions or relief. Verify rate and base. Nothing sent to tax authorities.|No calcula obligaciones finales ni deducciones. Verifica tipo y base. No se envía a Hacienda.|Keine endgültige Steuer, Abzüge oder Vergünstigungen. Satz und Grundlage prüfen. Keine Übermittlung ans Finanzamt.|Ne calcule pas l’impôt final ni les déductions. Vérifiez taux et base. Aucun envoi au fisc.|Non calcola imposte finali o detrazioni. Verifica aliquota e base. Nessun invio al fisco.|不计算最终税款或减免。核实税率及税基。不提交税务机关。");
+ add("Это личный журнал, не платёжный сервис. Хранение локальное, без облака.","Это личный журнал, не платёжный сервис. Хранение локальное, без облака.|Personal journal, not a payment service. Stored on device.|Registro personal, no servicio de pago. Datos locales.|Persönliches Journal, kein Zahlungsdienst. Lokal gespeichert.|Journal personnel, pas un service de paiement. Stockage local.|Registro personale, non servizio di pagamento. Dati locali.|个人记录，非支付服务。数据仅存本机。");
+ add("Запись исчезнет из личного журнала. Банковская операция не изменится.","Запись исчезнет из личного журнала. Банковская операция не изменится.|Entry will be removed from the journal, not your bank.|Se elimina del registro, no del banco.|Nur der Eintrag wird gelöscht, keine Bankbuchung.|Seule l’écriture sera supprimée, pas l’opération bancaire.|Si elimina solo la voce, non il movimento bancario.|仅删除日记记录，不影响银行交易。");
+ add("audit_review","Нужно проверить|Needs review|Revisar|Prüfung nötig|À vérifier|Da verificare|需要检查");
+ add("audit_diff","Есть расхождение|Difference found|Hay diferencia|Abweichung|Écart détecté|Differenza rilevata|存在差异");
+ add("audit_match","Совпадает|Matches|Coincide|Stimmt überein|Conforme|Coincide|一致");
+ add("invoice","Счёт|Invoice|Factura|Rechnung|Facture|Fattura|发票");
+ add("tax_result","Расчётная сумма|Estimated amount|Importe estimado|Geschätzter Betrag|Montant estimé|Importo stimato|预计金额");
+ add("tax_with","С НДС|Including VAT|Con IVA|Mit MwSt.|TVA comprise|Con IVA|含增值税");
+ add("tax_without","Без НДС|Without VAT|Sin IVA|Ohne MwSt.|Hors TVA|Senza IVA|不含增值税");
+ add("table_instructions","Скачайте шаблоны, заполните их в табличном редакторе и загрузите обратно. Не меняйте заголовки. Сравнивайте одинаковые позиции, единицы и периоды. Скидки и доплаты укажите отдельно.|Download the templates, fill them in a spreadsheet and upload them. Keep headers unchanged. Match items, units and periods. Keep discounts and extras separate.|Descarga las plantillas, rellénalas y súbelas. No cambies encabezados. Compara artículos, unidades y períodos iguales. Separa descuentos y extras.|Vorlagen herunterladen, ausfüllen und hochladen. Kopfzeilen unverändert lassen. Positionen, Einheiten und Zeiträume abgleichen. Rabatte und Zuschläge getrennt erfassen.|Téléchargez les modèles, remplissez-les puis importez-les. Gardez les en-têtes. Comparez les mêmes articles, unités et périodes. Séparez remises et suppléments.|Scarica i modelli, compilali e caricali. Non cambiare intestazioni. Confronta voci, unità e periodi uguali. Separa sconti ed extra.|下载模板，填写后上传。不要修改表头。核对相同项目、单位和期间。折扣和附加费单独填写。");
+ add("table_limit","На экране первые 200 строк. Полный список в скачиваемой таблице.|First 200 rows shown. Download the full table.|Se muestran 200 filas. Descarga la tabla completa.|Erste 200 Zeilen angezeigt. Gesamttabelle herunterladen.|200 premières lignes affichées. Téléchargez le tableau complet.|Prime 200 righe. Scarica la tabella completa.|显示前200行，下载完整表格。");
+ add("table_file","Таблица|Table|Tabla|Tabelle|Tableau|Tabella|表格");
+ add("table_saved","Таблица сохранена|Table saved|Tabla guardada|Tabelle gespeichert|Tableau enregistré|Tabella salvata|表格已保存");
+ add("table_error","Не удалось открыть таблицу. Используйте скачанный шаблон.|Could not open the table. Use the downloaded template.|No se pudo abrir la tabla. Usa la plantilla descargada.|Tabelle konnte nicht geöffnet werden. Vorlage verwenden.|Impossible d’ouvrir le tableau. Utilisez le modèle téléchargé.|Impossibile aprire la tabella. Usa il modello scaricato.|无法打开表格，请使用下载的模板。");
+ add("table_loaded","Таблица загружена. Запустите проверку.|Table loaded. Start the check.|Tabla cargada. Inicia la revisión.|Tabelle geladen. Abgleich starten.|Tableau chargé. Lancez la vérification.|Tabella caricata. Avvia la verifica.|表格已加载，请开始核对。");
+ add("audit_error","Не удалось проверить. Проверьте заполнение таблиц.|Check failed. Review your tables.|No se pudo verificar. Revisa las tablas.|Abgleich fehlgeschlagen. Tabellen prüfen.|Échec de la vérification. Vérifiez les tableaux.|Verifica non riuscita. Controlla le tabelle.|核对失败，请检查表格。");
+ add("audit_done","Сверка завершена.|Check complete.|Revisión completada.|Abgleich abgeschlossen.|Vérification terminée.|Verifica completata.|核对完成。");
+ add("audit_demo","Пример с условными данными, не реальная экономия.|Example with fictional data, not actual savings.|Ejemplo con datos ficticios, no ahorro real.|Beispiel mit fiktiven Daten, keine tatsächliche Einsparung.|Exemple avec données fictives, pas d’économie réelle.|Esempio con dati fittizi, non risparmi reali.|虚构数据示例，非实际节省。");
+ add("audit_start","Выберите три таблицы или посмотрите пример.|Choose three tables or view an example.|Elige tres tablas o mira un ejemplo.|Drei Tabellen wählen oder Beispiel ansehen.|Choisissez trois tableaux ou un exemple.|Scegli tre tabelle o guarda un esempio.|选择三个表格或查看示例。");
+ add("addr_hint","Подсказки из локального списка и ваших адресов. Если нужного варианта нет, введите вручную.|Suggestions from a local list and your addresses. Type manually if missing.|Sugerencias locales y de tus direcciones. Si falta, escribe manualmente.|Vorschläge aus lokaler Liste und Ihren Adressen. Fehlende Angaben eingeben.|Suggestions locales et vos adresses. Saisissez si absent.|Suggerimenti locali e dai tuoi indirizzi. Inserisci se manca.|本地列表和您的地址提供建议，缺少时手动输入。");
+ add("addr_type","Введите вручную|Enter manually|Introducir manualmente|Manuell eingeben|Saisir manuellement|Inserisci manualmente|手动输入");
+ add("addr_choose_or_type","Выбрать или ввести|Choose or type|Elegir o escribir|Auswählen oder eingeben|Choisir ou saisir|Scegli o digita|选择或输入");
+ add("m_single_zone","Один тариф|Single rate|Tarifa única|Ein Tarif|Tarif unique|Tariffa unica|单一费率");
  add("fc_backup_repeat","Повторите пароль|Repeat password|Repite contraseña|Passwort wiederholen|Répétez le mot de passe|Ripeti password|重复密码");
  add("fc_backup_mismatch","Пароли не совпадают|Passwords do not match|Contraseñas distintas|Passwörter stimmen nicht überein|Mots de passe différents|Password diverse|密码不一致");
  add("fc_plan","Тарифный план|Plan|Plan|Tarif|Abonnement|Piano|套餐");
@@ -25,7 +64,7 @@ final class LocaleText {
  add("fc_plan_pro","Бизнес Про|Business Pro|Empresa Pro|Business Pro|Entreprise Pro|Impresa Pro|企业专业版");
  add("fc_free_desc","Доходы, расходы, категории, бюджет и аналитика.|Income, expenses, categories, budget and analytics.|Ingresos, gastos, categorías, presupuesto y análisis.|Einnahmen, Ausgaben, Kategorien, Budget und Analyse.|Revenus, dépenses, catégories, budget et analyses.|Entrate, spese, categorie, budget e analisi.|收入、支出、分类、预算和分析。");
  add("fc_plus_desc","ЖКХ, показания и QR-квитанции, ручная проверка начислений.|Utilities, meter readings, QR bills and manual charge checks.|Servicios, contadores, QR y verificación manual.|Nebenkosten, Zählerstände, QR-Belege und manuelle Prüfung.|Charges, relevés, QR et vérification manuelle.|Utenze, letture, QR e verifica manuale.|公用事业、仪表读数、二维码账单及手动核对。");
- add("fc_business_desc","Сверка CSV, расходы, документы и отчёт расхождений.|CSV matching, expenses, documents and discrepancy report.|Conciliación CSV, gastos, documentos e informe.|CSV-Abgleich, Ausgaben, Belege und Abweichungen.|Rapprochement CSV, dépenses, documents et écarts.|Riconciliazione CSV, spese, documenti e scostamenti.|CSV对账、支出、单据和差异报告。");
+ add("fc_business_desc","Сверка таблиц, расходы, документы и отчёт расхождений.|Table matching, expenses, documents and discrepancy report.|Conciliación de tablas, gastos, documentos e informe.|Tabellenabgleich, Ausgaben, Belege und Abweichungen.|Rapprochement de tableaux, dépenses et écarts.|Riconciliazione tabelle, spese e scostamenti.|表格核对、支出、单据和差异报告。");
  add("fc_pro_desc","Всё из Бизнес, расчёт НДС и налогов по заданной ставке.|Business features plus VAT and tax arithmetic at entered rates.|Empresa más cálculo de IVA e impuestos con tasa introducida.|Business plus MwSt. und Steuerrechnung mit eingegebenem Satz.|Entreprise plus calcul TVA et impôts au taux saisi.|Impresa più calcolo IVA e imposte con aliquota inserita.|企业功能及按输入税率计算增值税与税费。");
  add("fc_month","В месяц|Per month|Al mes|Pro Monat|Par mois|Al mese|每月");
  add("fc_income","Доходы|Income|Ingresos|Einnahmen|Revenus|Entrate|收入");
@@ -263,9 +302,9 @@ final class LocaleText {
  add("Прочее","Прочее|Other|Otros|Sonstiges|Autres|Altro|其他");
  add("Пакеты","Пакеты|Plans|Planes|Tarife|Offres|Piani|套餐");
  add("Демонстрация","Демонстрация|Demo|Demo|Demo|Démo|Demo|演示");
- add("Выбрать CSV","Выбрать CSV|Select CSV|Elegir CSV|CSV wählen|Choisir CSV|Scegli CSV|选择 CSV");
+ add("Выбрать CSV","Выбрать таблицу|Choose table|Elegir tabla|Tabelle auswählen|Choisir un tableau|Scegli tabella|选择表格");
  add("Проверить документы","Проверить документы|Check documents|Verificar documentos|Dokumente prüfen|Vérifier les documents|Verifica documenti|核对单据");
- add("Сохранить отчёт CSV","Сохранить отчёт CSV|Save CSV report|Guardar informe CSV|CSV-Bericht speichern|Enregistrer le rapport CSV|Salva report CSV|保存 CSV 报告");
+ add("Сохранить отчёт CSV","Скачать таблицу отчёта|Download report table|Descargar tabla del informe|Berichtstabelle herunterladen|Télécharger le tableau|Scarica tabella rapporto|下载报告表格");
  add("Отмена","Отмена|Cancel|Cancelar|Abbrechen|Annuler|Annulla|取消");
  add("Сохранить","Сохранить|Save|Guardar|Speichern|Enregistrer|Salva|保存");
  add("Открыть калькуляторы","Открыть калькуляторы|Open calculators|Abrir calculadoras|Rechner öffnen|Ouvrir les calculatrices|Apri calcolatori|打开计算器");
@@ -318,7 +357,7 @@ final class LocaleText {
  add("Расчёт суммы по заданной ставке. Не декларация.","Расчёт суммы по заданной ставке. Не декларация.|Calculation using entered rate. Not a tax return.|Cálculo con tipo introducido. No es declaración.|Berechnung mit eingegebenem Satz. Keine Steuererklärung.|Calcul au taux saisi. Pas une déclaration.|Calcolo con aliquota inserita. Non è dichiarazione.|按输入税率计算，并非税务申报。");
  add("Арифметический сценарий по введённым данным. Ставку и налоговую базу определяет пользователь или бухгалтер.","Арифметический сценарий по введённым данным. Ставку и налоговую базу определяет пользователь или бухгалтер.|Arithmetic estimate using your inputs. Confirm rate and tax base with an accountant.|Estimación aritmética. Confirma tipo y base con un contable.|Rechnerische Schätzung. Satz und Grundlage mit Steuerberater prüfen.|Estimation arithmétique. Confirmez taux et base avec un comptable.|Stima aritmetica. Conferma aliquota e base con il commercialista.|按输入数据估算，请与会计确认税率和计税基础。");
  add("Очистить только этот раздел","Очистить только этот раздел|Clear this audit only|Limpiar solo esta conciliación|Nur diesen Abgleich leeren|Effacer ce rapprochement|Svuota solo questo controllo|仅清空本核对记录");
- add("Требования к CSV","Требования к CSV|CSV requirements|Requisitos CSV|CSV-Anforderungen|Exigences CSV|Requisiti CSV|CSV 要求");
+ add("Требования к CSV","Как заполнить таблицы|How to fill in tables|Cómo rellenar tablas|Tabellen ausfüllen|Comment remplir les tableaux|Come compilare le tabelle|如何填写表格");
  add("m_meters","Показания счётчиков|Meter readings|Lecturas de contadores|Zählerstände|Relevés de compteurs|Letture contatori|仪表读数");
  add("m_objects","Мои объекты|My properties|Mis inmuebles|Meine Objekte|Mes biens|I miei immobili|我的房产");
  add("m_add_object","Добавить объект|Add property|Añadir inmueble|Objekt hinzufügen|Ajouter un bien|Aggiungi immobile|添加房产");
@@ -339,7 +378,7 @@ final class LocaleText {
  add("m_illustration","Иллюстрация прибора, не фактические показания.|Meter illustration, not your actual reading.|Ilustración, no lectura real.|Abbildung, kein tatsächlicher Zählerstand.|Illustration, pas un relevé réel.|Illustrazione, non lettura reale.|仪表示意图，非实际读数。");
  add("m_add_meter","Добавить счётчик|Add meter|Añadir contador|Zähler hinzufügen|Ajouter un compteur|Aggiungi contatore|添加仪表");
  add("m_serial","Номер счётчика|Meter number|Número de contador|Zählernummer|Numéro du compteur|Numero contatore|仪表编号");
- add("m_channel","Регистр / зона (например T1, T2)|Register / zone (e.g. T1, T2)|Registro / zona (T1, T2)|Register / Zone (T1, T2)|Registre / zone (T1, T2)|Registro / zona (T1, T2)|寄存器 / 时段（如 T1、T2）");
+ add("m_channel","Тарифная зона|Rate period|Zona tarifaria|Tarifzone|Période tarifaire|Fascia tariffaria|费率时段");
  add("m_replacement","При замене прибора добавьте новый счётчик с новым номером. Старая история останется.|On replacement add a meter with a new identifier. Old history remains.|Al sustituir, añade un contador con nuevo identificador. Se conserva el historial.|Bei Austausch neuen Zähler mit neuer Kennung anlegen. Verlauf bleibt erhalten.|En cas de remplacement, ajoutez un nouveau compteur. Historique conservé.|Alla sostituzione aggiungi un nuovo contatore. Lo storico resta.|更换仪表时新增编号，保留原历史。");
  add("m_previous","Предыдущее показание|Previous reading|Lectura anterior|Vorheriger Stand|Relevé précédent|Lettura precedente|上次读数");
  add("m_current","Текущее показание|Current reading|Lectura actual|Aktueller Stand|Relevé actuel|Lettura attuale|当前读数");
