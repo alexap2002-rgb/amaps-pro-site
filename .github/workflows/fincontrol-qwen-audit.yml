@@ -1,0 +1,35 @@
+name: FinControl 0.8.1 isolated Qwen audit
+on:
+  push:
+    branches: [linencheck-android-mvp-20261218]
+    paths: ['.github/workflows/fincontrol-qwen-audit.yml']
+permissions:
+  contents: read
+concurrency:
+  group: fincontrol-qwen-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run existing Java test suite
+        working-directory: android-linen
+        run: |
+          set -euo pipefail
+          mkdir -p build/test dist audit-result
+          grep '^javac .* -d build/test ' build.sh | bash
+          grep '^java -cp build/test ' build.sh | bash -e
+          cp dist/test-result.txt audit-result/tests.txt
+      - name: Bounded independent Qwen review
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python3 android-linen/audit/qwen_review.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FinControl-Qwen-audit-081
+          path: android-linen/audit-result/
+          retention-days: 7
+          if-no-files-found: error
