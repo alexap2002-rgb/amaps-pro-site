@@ -1,4 +1,4 @@
-name: FinControl Android 0.6.0 pilot (storage safe)
+name: FinControl Android 0.7.0 pilot
 on:
   push:
     branches: [linencheck-android-mvp-20261218]
@@ -12,11 +12,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build native APK and run audit tests
+        env:
+          FINCONTROL_KEYSTORE_B64: ${{ secrets.FINCONTROL_KEYSTORE_B64 }}
+          FINCONTROL_KEYSTORE_PASS: ${{ secrets.FINCONTROL_KEYSTORE_PASS }}
+          FINCONTROL_KEY_PASS: ${{ secrets.FINCONTROL_KEY_PASS }}
         run: bash android-linen/build.sh
       - name: Archive tested APK
         uses: actions/upload-artifact@v4
         with:
-          name: FinControl-Android-0.6.0-pilot
+          name: FinControl-Android-0.7.0-pilot
           path: android-linen/dist/
           retention-days: 7
           if-no-files-found: error

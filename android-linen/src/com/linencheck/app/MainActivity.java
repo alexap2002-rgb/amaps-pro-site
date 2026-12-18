@@ -22,20 +22,20 @@ import java.util.*;
 
 public final class MainActivity extends Activity {
  static final int NAVY=0xff35415b, INK=0xff252d33, MUTED=0xff626b69, BG=0xfff7f5ef, WHITE=0xffffffff, GREEN=0xff514896, TEAL=0xffeeecf8, BLUE=0xff6047a5, PALE=0xffeee8fa, AMBER=0xff984724;
- static final int HOME=0,PERSONAL=1,SMALL=2,MEDIUM=3,PACKAGES=4,TAX=5,METERS=6;
- int page=HOME, pickingMode=SMALL, scanMode=PERSONAL; Runnable locationContinuation; MeterUI meterUI; LinearLayout root; String exportText;
+ static final int HOME=0,PERSONAL=1,SMALL=2,MEDIUM=3,PACKAGES=4,TAX=5,METERS=6,ANALYSIS=7;
+ int page=HOME, pickingMode=SMALL, scanMode=PERSONAL; Runnable locationContinuation; MeterUI meterUI; FinanceBoard board; JournalBackup backup; LinearLayout root; String exportText;
  final Business[] spaces={new Business(),new Business()};
  static final class Business {final String[] data=new String[3], names=new String[3]; Audit.Result report;boolean demo;String note="Выберите три CSV или откройте демонстрацию.";}
  final String[] fileTitles={"Договор / тарифы","Накладные","Счёт / акт"};
  final String[] categories={"ЖКХ","Продукты","Транспорт","Связь","Здоровье","Дом и семья","Прочее"};
  String personalMonth=YearMonth.now().toString();
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));if(b!=null){page=b.getInt("page",HOME);pickingMode=b.getInt("pick",SMALL);scanMode=b.getInt("scanMode",PERSONAL);personalMonth=b.getString("month",personalMonth);}meterUI=new MeterUI(this);show(page);}
+ @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|(android.os.Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));if(b!=null){page=b.getInt("page",HOME);pickingMode=b.getInt("pick",SMALL);scanMode=b.getInt("scanMode",PERSONAL);personalMonth=b.getString("month",personalMonth);}meterUI=new MeterUI(this);board=new FinanceBoard(this);backup=new JournalBackup(this);show(page);}
  @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putInt("page",page);b.putInt("pick",pickingMode);b.putInt("scanMode",scanMode);b.putString("month",personalMonth);}
  String language(){return getSharedPreferences("settings_v3",MODE_PRIVATE).getString("language","ru");}
  String tr(String s){return LocaleText.tr(language(),s);}
  FeatureUI feature(int mode){return new FeatureUI(this,mode);}
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==MeterUI.PERMISSION&&meterUI!=null){if(g.length>0&&g[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)meterUI.takePhoto();else Toast.makeText(this,tr("m_camera_fail"),Toast.LENGTH_LONG).show();return;}if(r==302){Runnable cb=locationContinuation;locationContinuation=null;if(g.length>0&&g[0]==android.content.pm.PackageManager.PERMISSION_GRANTED&&cb!=null)cb.run();else Toast.makeText(this,tr("loc_fail"),Toast.LENGTH_LONG).show();}}
- @Override public void onBackPressed(){if(page==HOME)super.onBackPressed();else if(page==METERS){if(!meterUI.back())show(PERSONAL);}else show(page==TAX?MEDIUM:HOME);}
+ @Override public void onBackPressed(){if(page==HOME)super.onBackPressed();else if(page==METERS){if(!meterUI.back())show(PERSONAL);}else show(page==TAX?MEDIUM:page==SMALL||page==MEDIUM?PACKAGES:HOME);}
  int dp(float v){return Math.round(v*getResources().getDisplayMetrics().density);}
  TextView t(String s,int size,int c,boolean bold){TextView v=new TextView(this);v.setText(tr(s));v.setTextSize(size);v.setTextColor(c);v.setIncludeFontPadding(true);v.setLineSpacing(dp(2),1.0f);v.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));return v;}
  GradientDrawable bg(int color,int radius){GradientDrawable b=new GradientDrawable();b.setColor(color);b.setCornerRadius(dp(radius));return b;}
@@ -45,21 +45,22 @@ public final class MainActivity extends Activity {
  TextView button(String title,Runnable action,boolean primary){TextView b=t(title,17,primary?WHITE:GREEN,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(12),dp(13),dp(12),dp(13));b.setMinHeight(dp(54));Visuals.ripple(this,b,primary?Visuals.gradient(this,0xff514896,0xff7264b2,16):Visuals.surface(this,TEAL,0,16));b.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName("android.widget.Button");}});b.setOnClickListener(v->action.run());return b;}
  void line(LinearLayout p,String label,String val,int color){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setOrientation(LinearLayout.HORIZONTAL);TextView l=t(label,14,MUTED,false),r=t(val,16,color,true);l.setPadding(0,0,dp(8),0);row.addView(l,new LinearLayout.LayoutParams(0,-2,1));r.setGravity(Gravity.END);row.addView(r,new LinearLayout.LayoutParams(-2,-2));add(p,row,10);}
  void show(int target){page=target;ScrollView sc=new ScrollView(this);sc.setFillViewport(true);sc.setBackgroundColor(BG);root=col();root.setPadding(dp(18),dp(14),dp(18),dp(30));sc.addView(root);setContentView(sc);dashboardHeader();
-  if(target!=HOME){TextView back=button(target==TAX?"‹ Средний бизнес":target==METERS?"back":"‹ Все разделы",()->{if(target==METERS){if(!meterUI.back())show(PERSONAL);}else show(target==TAX?MEDIUM:HOME);},false);back.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);back.setTextSize(15);back.setMinHeight(dp(48));back.setPadding(dp(12),dp(8),dp(12),dp(8));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);root.addView(back,p);}
-  switch(target){case PERSONAL:personal();break;case SMALL:case MEDIUM:business(target);break;case TAX:tax();break;case PACKAGES:packages();break;case METERS:meterUI.show();break;default:home();}
+  if(target!=HOME){TextView back=button(target==TAX?"‹ Средний бизнес":target==METERS?"back":target==SMALL||target==MEDIUM?"fc_compare":"fc_back_home",()->{if(target==METERS){if(!meterUI.back())show(PERSONAL);}else show(target==TAX?MEDIUM:target==SMALL||target==MEDIUM?PACKAGES:HOME);},false);back.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);back.setTextSize(15);back.setMinHeight(dp(48));back.setPadding(dp(12),dp(8),dp(12),dp(8));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);root.addView(back,p);}
+  switch(target){case PERSONAL:personal();break;case SMALL:case MEDIUM:business(target);break;case TAX:tax();break;case PACKAGES:packages();break;case METERS:meterUI.show();break;case ANALYSIS:board.analysis();break;default:home();}
  }
  void heading(String title,String summary){add(root,t(title,30,INK,true),14);add(root,t(summary,15,MUTED,false),5);}
  static final class Spend {BigDecimal paid=BigDecimal.ZERO,unpaid=BigDecimal.ZERO;final LinkedHashMap<String,BigDecimal> group=new LinkedHashMap<>();int count=0;BigDecimal total(){return paid.add(unpaid);}}
  Spend spend(JSONArray data,String month){Spend z=new Spend();for(int i=0;i<data.length();i++){JSONObject x=data.optJSONObject(i);if(x==null||!x.optString("date").startsWith(month+"-"))continue;try{BigDecimal price=Finance.amount(x.getString("sum"));if(x.optBoolean("paid"))z.paid=z.paid.add(price);else z.unpaid=z.unpaid.add(price);String k=CategoryData.existing(x.optString("category"));z.group.put(k,z.group.getOrDefault(k,BigDecimal.ZERO).add(price));z.count++;}catch(Exception ignored){}}return z;}
- void dashboardHeader(){LinearLayout r=Visuals.row(this);TextView title=t("ФинКонтроль",25,INK,true);r.addView(title,new LinearLayout.LayoutParams(0,-2,1));LinearLayout wallet=Visuals.iconBadge(this,"wallet",0xff514896,0xffeeecf8,27);wallet.setMinimumHeight(dp(48));wallet.setContentDescription(tr("ui_menu"));Visuals.ripple(this,wallet,bg(0xffeeecf8,15));wallet.setOnClickListener(v->walletMenu(wallet));r.addView(wallet,new LinearLayout.LayoutParams(dp(54),dp(48)));add(root,r,0);}
- void walletMenu(View anchor){PopupMenu menu=new PopupMenu(this,anchor,Gravity.END);
- String[] keys={"m_profile","Личное","m_meters","scan","Малый бизнес","Средний бизнес","ui_transactions","language","Сравнить пакеты","ui_help"};
- String[] icons={"👤","💳","🏠","📷","💼","📊","🧾","🌐","⭐","❔"};
+ int selectedPlan(){return PlanData.valid(getSharedPreferences("profile_local_v4",0).getInt("plan",0));}
+ void choosePlan(int index){if(getSharedPreferences("profile_local_v4",0).edit().putInt("plan",PlanData.valid(index)).commit())show(PACKAGES);else Toast.makeText(this,tr("invalid"),Toast.LENGTH_SHORT).show();}
+ void dashboardHeader(){LinearLayout r=Visuals.row(this);LinearLayout wallet=Visuals.iconBadge(this,"wallet",0xff514896,0xffeeecf8,27);wallet.setMinimumHeight(dp(48));wallet.setContentDescription(tr("ui_menu"));Visuals.ripple(this,wallet,bg(0xffeeecf8,15));wallet.setOnClickListener(v->walletMenu(wallet));r.addView(wallet,new LinearLayout.LayoutParams(dp(54),dp(48)));
+ TextView title=t("ФинКонтроль",23,INK,true);title.setGravity(Gravity.CENTER);r.addView(title,new LinearLayout.LayoutParams(0,-2,1));LinearLayout profile=Visuals.iconBadge(this,"profile",0xff514896,0xffeeecf8,24);profile.setContentDescription(tr("m_profile"));Visuals.ripple(this,profile,bg(0xffeeecf8,15));profile.setOnClickListener(v->meterUI.profile());r.addView(profile,new LinearLayout.LayoutParams(dp(48),dp(48)));add(root,r,0);}
+ void walletMenu(View anchor){PopupMenu menu=new PopupMenu(this,anchor,Gravity.START);
+ String[] keys={"m_profile","fc_back_home","Личное","m_meters","scan","fc_analysis","fc_compare","language","fc_export_backup","ui_help"};
+ String[] icons={"👤","🏠","💳","🏡","📷","📊","⭐","🌐","🔒","❔"};
  for(int i=0;i<keys.length;i++)menu.getMenu().add(0,i,0,icons[i]+"  "+tr(keys[i]));
  menu.setOnMenuItemClickListener(item->{switch(item.getItemId()){
- case 0:meterUI.profile();break;case 1:show(PERSONAL);break;case 2:meterUI.reset();show(METERS);break;
- case 3:feature(page==SMALL||page==MEDIUM?page:PERSONAL).scanMenu();break;case 4:show(SMALL);break;case 5:show(MEDIUM);break;
- case 6:show(PERSONAL);break;case 7:feature(PERSONAL).language();break;case 8:show(PACKAGES);break;
+ case 0:meterUI.profile();break;case 1:show(HOME);break;case 2:show(PERSONAL);break;case 3:meterUI.reset();show(METERS);break;case 4:feature(PERSONAL).scanMenu();break;case 5:show(ANALYSIS);break;case 6:show(PACKAGES);break;case 7:feature(PERSONAL).language();break;case 8:backup.menu();break;
  default:new AlertDialog.Builder(this).setTitle(tr("ui_help")).setMessage(tr("ui_menu_help")).setPositiveButton(tr("cancel"),null).show();
  }return true;});menu.show();}
  void spendHero(LinearLayout parent,Spend z,String month,boolean home){
@@ -69,15 +70,12 @@ public final class MainActivity extends Activity {
   LinearLayout metrics=Visuals.row(this);metrics.setGravity(Gravity.TOP);Visuals.metric(this,metrics,"ui_paid",money(z.paid),0xff155c4a,0xffd9eee5);Visuals.metric(this,metrics,"ui_due",money(z.unpaid),0xff874c2a,0xffffead3);add(hero,metrics,12);
   if(z.count==0)add(hero,t("ui_empty_month",14,0xfff6f2ff,false),12);
  }
- void home(){add(root,t("ui_welcome",27,INK,true),18);Spend z=spend(personalData(),YearMonth.now().toString());spendHero(root,z,YearMonth.now().toString(),true);
-  Visuals.actionPair(this,root,"scan","scan",()->feature(PERSONAL).scanMenu(),"m_meters","meter",()->{meterUI.reset();show(METERS);});
-  add(root,t("ui_workspaces",22,INK,true),21);
-  Visuals.section(this,root,"Личное","ui_personal_desc","home",GREEN,TEAL,()->show(PERSONAL));
-  Visuals.section(this,root,"Малый бизнес","ui_small_desc","briefcase",BLUE,PALE,()->show(SMALL));
-  Visuals.section(this,root,"Средний бизнес","ui_medium_desc","chart",AMBER,Visuals.PEACH,()->show(MEDIUM));
-  Visuals.section(this,root,"m_profile","ui_profile_desc","profile",GREEN,TEAL,()->meterUI.profileFromHome());
-  add(root,button("Сравнить пакеты",()->show(PACKAGES),false),14);add(root,t("ui_pilot",13,MUTED,false),12);
- }
+ void home(){String month=YearMonth.now().toString();add(root,t("ui_welcome",27,INK,true),18);board.hero(root,month);
+ Visuals.actionPair(this,root,"ui_add_expense","plus",this::personalDialog,"scan","scan",()->feature(PERSONAL).scanMenu());
+ Visuals.actionPair(this,root,"m_meters","meter",()->{meterUI.reset();show(METERS);},"fc_analysis","chart",()->{personalMonth=month;show(ANALYSIS);});
+ board.budgetCard(root,month);board.trend(root,month,false);board.insights(root,month);Visuals.section(this,root,"Личное","ui_personal_desc","home",GREEN,TEAL,()->show(PERSONAL));
+ LinearLayout account=card(root,WHITE);add(account,t("m_profile",20,INK,true),0);String em=getSharedPreferences("profile_local_v4",0).getString("email","");add(account,t(em.isEmpty()?"fc_not_registered":em,15,MUTED,false),5);line(account,"fc_plan",tr(PlanData.KEYS[selectedPlan()]),GREEN);add(account,t("fc_trial",13,MUTED,false),5);add(account,button("fc_compare",()->show(PACKAGES),false),8);
+ add(root,t("ui_pilot",13,MUTED,false),12);}
  void segment(String title,String sub,String detail,int target,int color,int pale){Visuals.section(this,root,title,sub,"chart",color,pale,()->show(target));}
  String money(BigDecimal n){return n==null?"—":n.setScale(2).toPlainString().replace('.',',')+" ₽";}
  JSONArray personalData(){try{return new JSONArray(getSharedPreferences("personal_v2",MODE_PRIVATE).getString("expenses","[]"));}catch(Exception e){return new JSONArray();}}
@@ -86,7 +84,7 @@ public final class MainActivity extends Activity {
   spendHero(root,z,personalMonth,false);
   Visuals.actionPair(this,root,"ui_add_expense","plus",this::personalDialog,"scan","scan",()->feature(PERSONAL).scanMenu());
   Visuals.actionPair(this,root,"m_meters","meter",()->{meterUI.reset();show(METERS);},"ui_month_pick","chart",this::monthDialog);
-  new CategoryUI(this,PERSONAL).render(root);
+  add(root,button("fc_analysis",()->show(ANALYSIS),false),8);new CategoryUI(this,PERSONAL).render(root);
   if(z.total().signum()>0){LinearLayout c=card(root,WHITE);add(c,t("ui_categories",22,INK,true),0);
     List<String> keys=new ArrayList<>();for(String k:z.group.keySet())if(z.group.get(k).signum()>0)keys.add(k);
     BigDecimal[] vals=new BigDecimal[keys.size()];int[] colors=new int[keys.size()];CategoryUI cat=new CategoryUI(this,PERSONAL);
@@ -101,7 +99,7 @@ public final class MainActivity extends Activity {
   add(root,t("Это личный журнал, не платёжный сервис. Хранение локальное, без облака.",13,MUTED,false),16);
  }
  EditText field(String hint,String initial,int type){EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(INK);e.setTextSize(16);e.setHintTextColor(0xff777f79);e.setHint(tr(hint));e.setText(initial);e.setInputType(type);e.setBackground(Visuals.surface(this,0xfffafaf7,0xffd9dfd9,14));e.setMinHeight(dp(52));e.setPadding(dp(13),dp(11),dp(13),dp(11));return e;}
- void monthDialog(){EditText m=field("ГГГГ-ММ",personalMonth,InputType.TYPE_CLASS_TEXT);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Месяц")).setView(m).setNegativeButton(tr("Отмена"),null).setPositiveButton(tr("Показать"),null).create();dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(b->{try{personalMonth=YearMonth.parse(m.getText()).toString();dialog.dismiss();show(PERSONAL);}catch(Exception x){m.setError("ГГГГ-ММ");}}));dialog.show();}
+ void monthDialog(){EditText m=field("ГГГГ-ММ",personalMonth,InputType.TYPE_CLASS_TEXT);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Месяц")).setView(m).setNegativeButton(tr("Отмена"),null).setPositiveButton(tr("Показать"),null).create();dialog.setOnShowListener(v->dialog.getButton(-1).setOnClickListener(b->{try{personalMonth=YearMonth.parse(m.getText()).toString();dialog.dismiss();show(page==ANALYSIS?ANALYSIS:PERSONAL);}catch(Exception x){m.setError("ГГГГ-ММ");}}));dialog.show();}
  void personalDialog(){expenseDialog(PERSONAL,"Прочее","");}
  void expenseDialog(int mode,String group,String sub){LinearLayout f=col();f.setPadding(dp(20),dp(8),dp(20),dp(8));CategoryUI cat=new CategoryUI(this,mode);CategoryUI.Selection selected=cat.new Selection(f,group,sub);
  EditText title=field("Название, например Электроэнергия",sub.isEmpty()?"":cat.label(group,sub),InputType.TYPE_CLASS_TEXT),sum=field("Сумма, ₽","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL),date=field("ГГГГ-ММ-ДД",LocalDate.now().toString(),InputType.TYPE_CLASS_TEXT);
@@ -133,18 +131,14 @@ public final class MainActivity extends Activity {
   LinearLayout n=card(root,WHITE);add(n,t("Оценка налоговой нагрузки",22,INK,true),0);EditText base=field("Налоговая база, ₽","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL),nr=field("Применимая ставка, %","",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);add(n,base,8);add(n,nr,8);TextView out=t("Введите базу и ставку.",16,INK,true);add(n,button("Оценить нагрузку",()->{try{out.setText("Расчётная сумма: "+money(Finance.mul(Finance.amount(base.getText().toString()),Finance.rate(nr.getText().toString()))));}catch(Exception e){out.setText("Ошибка: "+e.getMessage());}},true),12);add(n,out,10);
   add(root,t("Не рассчитывает итоговые обязательства, вычеты, льготы, авансы и декларации. Проверяйте применимость ставки и базы. Отправки в ФНС нет.",14,AMBER,false),16);
  }
- void packages(){heading("Пакеты","Предлагаемые цены для проверки спроса. Оплата и лицензирование в пилоте не подключены.");
-  pack("Личное","0 ₽","Ручной журнал, категории, месячные итоги, отметки об оплате.","Доступно в пилоте.");
-  pack("Личное Плюс","199 ₽ / мес.","QR-импорт и проверка расчёта одной строки; далее OCR, напоминания и семейный бюджет.","QR и ручная проверка — пилот, подписка не подключена.");
-  pack("Бизнес","1 490 ₽ / мес.","Сверка счетов, накладных и актов, отчёт CSV. В будущем: XLSX, OCR и шаблоны поставщиков.","Сверка CSV доступна; автоматический импорт в разработке.");
-  pack("Бизнес Про","4 990 ₽ / мес.","Всё из Бизнес, отдельные расчёты НДС и налога по заданной ставке. В будущем: несколько организаций, учётная интеграция, автоматические отчёты.","Калькуляторы доступны; интеграции и полноценный налоговый учёт не реализованы.");
+ void packages(){heading("fc_compare","fc_plan_info");int selected=selectedPlan();
+ for(int i=0;i<PlanData.KEYS.length;i++){final int ix=i;LinearLayout c=card(root,selected==i?PALE:WHITE);add(c,t(PlanData.KEYS[i],23,INK,true),0);if(selected==i)add(c,t("fc_selected",14,GREEN,true),4);add(c,t(PlanData.PRICES[i]+(i==0?"":" / "+tr("fc_month")),30,GREEN,true),7);add(c,t(PlanData.DESC[i],15,INK,false),8);add(c,t("fc_trial",13,MUTED,false),6);if(selected!=i)add(c,button("fc_choose",()->choosePlan(ix),true),8);add(c,button("fc_open",()->{if(ix==0)show(PERSONAL);else if(ix==1){meterUI.reset();show(METERS);}else show(ix==2?SMALL:MEDIUM);},false),7);}
  }
- void pack(String name,String price,String desc,String status){LinearLayout c=card(root,name.equals("Личное Плюс")?TEAL:name.contains("Бизнес")?PALE:WHITE);add(c,t(name,21,INK,true),0);add(c,t(price,30,name.contains("Бизнес")?BLUE:GREEN,true),5);add(c,t(desc,15,INK,false),8);add(c,t(status,13,MUTED,false),10);}
  void pick(int mode,int k){pickingMode=mode;Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,100+k);}
  String filename(Uri u){try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())return c.getString(0);}catch(Exception ignored){}return "CSV";}
  String read(Uri u)throws Exception{try(InputStream in=getContentResolver().openInputStream(u);ByteArrayOutputStream o=new ByteArrayOutputStream()){if(in==null)throw new IOException("Файл не открыт");byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(o.size()+n>5000000)throw new IOException("Максимум 5 МБ");o.write(b,0,n);}return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(o.toByteArray())).toString();}}
  void save(String name,String value){exportText=value;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("text/csv");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,name);startActivityForResult(i,200);}
- @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==MeterUI.CAMERA||request==MeterUI.GALLERY){if(meterUI!=null)meterUI.photoResult(request,result,data);return;}if(request==301){if(result==RESULT_OK&&data!=null)feature(scanMode).receive(data.getStringExtra("qr"));return;}if(result!=RESULT_OK||data==null||data.getData()==null){if(request==200)exportText=null;return;}Uri u=data.getData();
+ @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==JournalBackup.EXPORT||request==JournalBackup.IMPORT){if(result==RESULT_OK&&data!=null&&data.getData()!=null)backup.result(request,data.getData());return;}if(request==MeterUI.CAMERA||request==MeterUI.GALLERY){if(meterUI!=null)meterUI.photoResult(request,result,data);return;}if(request==301){if(result==RESULT_OK&&data!=null)feature(scanMode).receive(data.getStringExtra("qr"));return;}if(result!=RESULT_OK||data==null||data.getData()==null){if(request==200)exportText=null;return;}Uri u=data.getData();
   try{if(request>=100&&request<103){int k=request-100;Business b=state(pickingMode);b.report=null;b.demo=false;b.data[k]=null;b.names[k]=null;String csv=read(u);Audit.parse(csv,k);b.data[k]=csv;b.names[k]=filename(u);b.note="Файл принят. Запустите сверку.";show(pickingMode);}
    else if(request==200&&exportText!=null){try(OutputStream out=getContentResolver().openOutputStream(u,"w")){if(out==null)throw new IOException("Запись недоступна");out.write(exportText.getBytes(StandardCharsets.UTF_8));}exportText=null;Toast.makeText(this,"CSV сохранён",Toast.LENGTH_SHORT).show();}}
   catch(Exception e){exportText=null;if(request>=100&&request<103){state(pickingMode).note="Ошибка: "+e.getMessage();show(pickingMode);}else Toast.makeText(this,"Ошибка: "+e.getMessage(),Toast.LENGTH_LONG).show();}

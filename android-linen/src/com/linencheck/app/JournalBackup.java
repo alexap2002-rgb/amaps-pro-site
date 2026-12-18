@@ -1,0 +1,27 @@
+package com.linencheck.app;
+import android.app.*;
+import android.content.*;
+import android.net.Uri;
+import android.widget.*;
+import android.text.InputType;
+import org.json.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.time.YearMonth;
+import java.util.*;
+final class JournalBackup{
+ static final int EXPORT=701,IMPORT=702;
+ final MainActivity a;JournalBackup(MainActivity a){this.a=a;}
+ void open(boolean exporting){Intent i=new Intent(exporting?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);i.setType(exporting?"application/octet-stream":"*/*");i.addCategory(Intent.CATEGORY_OPENABLE);if(exporting)i.putExtra(Intent.EXTRA_TITLE,"FinControl-journal.fcbackup");a.startActivityForResult(i,exporting?EXPORT:IMPORT);}
+ void menu(){new AlertDialog.Builder(a).setTitle(a.tr("fc_export_backup")).setMessage(a.tr("fc_backup_note")+"\n"+a.tr("fc_merge_note")).setNegativeButton(a.tr("cancel"),null).setNeutralButton(a.tr("fc_import_backup"),(d,n)->open(false)).setPositiveButton(a.tr("fc_export_backup"),(d,n)->open(true)).show();}
+ SharedPreferences prefs(){return a.getSharedPreferences("personal_v2",0);}
+ JSONObject snapshot()throws Exception{JSONObject budgets=new JSONObject();for(Map.Entry<String,?> entry:prefs().getAll().entrySet())if(entry.getKey().startsWith("budget:")&&entry.getValue() instanceof String)budgets.put(entry.getKey(),entry.getValue());return new JSONObject().put("version",1).put("expenses",a.personalData()).put("incomes",a.board.incomes()).put("budgets",budgets);}
+ JSONArray merge(JSONArray current,JSONArray incoming,boolean expenses)throws Exception{if(incoming.length()>50000)throw new IllegalArgumentException();Set<String> ids=new HashSet<>(),qrs=new HashSet<>();JSONArray result=new JSONArray();for(int i=0;i<current.length();i++){JSONObject x=current.getJSONObject(i);ids.add(x.getString("id"));String qr=x.optString("qrid");if(!qr.isEmpty())qrs.add(qr);result.put(x);}
+ for(int i=0;i<incoming.length();i++){JSONObject x=incoming.getJSONObject(i);String id=x.getString("id");UUID.fromString(id);String title=x.getString("title");if(title.trim().isEmpty()||title.length()>150)throw new IllegalArgumentException();Finance.date(x.getString("date"));Finance.amount(x.getString("sum"));if(expenses){String g=x.optString("category");if(g.length()>120||x.optString("subcategory").length()>120)throw new IllegalArgumentException();if(!x.has("paid")||!(x.get("paid") instanceof Boolean))throw new IllegalArgumentException();}String qr=x.optString("qrid");if(ids.add(id)&&(qr.isEmpty()||qrs.add(qr)))result.put(x);}return result;}
+ void restore(byte[] bytes)throws Exception{JSONObject o=new JSONObject(new String(bytes,StandardCharsets.UTF_8));if(o.getInt("version")!=1)throw new IllegalArgumentException();JSONArray exp=merge(a.personalData(),o.getJSONArray("expenses"),true),inc=merge(a.board.incomes(),o.getJSONArray("incomes"),false);JSONObject budgets=o.getJSONObject("budgets");SharedPreferences.Editor editor=prefs().edit().putString("expenses",exp.toString()).putString("incomes",inc.toString());Iterator<String> it=budgets.keys();while(it.hasNext()){String k=it.next();if(!k.startsWith("budget:"))throw new IllegalArgumentException();YearMonth.parse(k.substring(7));String amount=Finance.amount(budgets.getString(k)).toPlainString();if(!prefs().contains(k))editor.putString(k,amount);}if(!editor.commit())throw new IOException();}
+ byte[] read(Uri uri)throws Exception{try(InputStream in=a.getContentResolver().openInputStream(uri);ByteArrayOutputStream out=new ByteArrayOutputStream()){if(in==null)throw new IOException();byte[] buff=new byte[8192];int n;while((n=in.read(buff))!=-1){if(out.size()+n>BackupCrypto.MAX+48)throw new IOException();out.write(buff,0,n);}return out.toByteArray();}}
+ void result(int request,Uri uri){boolean exp=request==EXPORT;EditText pw=a.field("fc_backup_pass","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);pw.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);pw.setLongClickable(false);pw.setTextIsSelectable(false);EditText repeat=a.field("fc_backup_repeat","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+ LinearLayout f=a.col();f.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(10));a.add(f,a.t(exp?"fc_backup_note":"fc_merge_note",14,MainActivity.MUTED,false),0);a.add(f,pw,8);if(exp)a.add(f,repeat,8);
+ AlertDialog d=new AlertDialog.Builder(a).setTitle(a.tr(exp?"fc_export_backup":"fc_import_backup")).setView(f).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
+ d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{char[] pass=pw.getText().toString().toCharArray();if(pass.length<10||pass.length>256){Arrays.fill(pass,'\0');pw.setError(a.tr("fc_backup_pass"));return;}if(exp&&!pw.getText().toString().equals(repeat.getText().toString())){Arrays.fill(pass,'\0');repeat.setError(a.tr("fc_backup_mismatch"));return;}pw.setText("");repeat.setText("");d.dismiss();try{if(exp){byte[] data=BackupCrypto.encrypt(snapshot().toString().getBytes(StandardCharsets.UTF_8),pass);try(OutputStream out=a.getContentResolver().openOutputStream(uri,"w")){if(out==null)throw new IOException();out.write(data);}}else restore(BackupCrypto.decrypt(read(uri),pass));Toast.makeText(a,a.tr("fc_backup_ok"),Toast.LENGTH_LONG).show();a.show(a.page);}catch(Exception e){Toast.makeText(a,a.tr("fc_backup_error"),Toast.LENGTH_LONG).show();}finally{Arrays.fill(pass,'\0');}}));d.show();}
+}

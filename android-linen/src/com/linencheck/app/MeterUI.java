@@ -33,14 +33,14 @@ final class MeterUI {
  LinearLayout form(){LinearLayout f=a.col();f.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(20));return f;}
  ScrollView scroll(LinearLayout p){ScrollView sc=new ScrollView(a);sc.addView(p);return sc;}
  void dialog(String title,LinearLayout f, Runnable submit){AlertDialog d=new AlertDialog.Builder(a).setTitle(tr(title)).setView(scroll(f)).setNegativeButton(tr("cancel"),null).setPositiveButton(tr("save"),null).create();d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{try{submit.run();d.dismiss();a.show(MainActivity.METERS);}catch(Exception e){fail("m_invalid");}}));d.show();}
- void profile(){android.content.SharedPreferences p=a.getSharedPreferences("profile_local_v4",0);LinearLayout f=form();add(f,tx("ui_profile_hint",14,MUTED,false),0);
+ void profile(){android.content.SharedPreferences p=a.getSharedPreferences("profile_local_v4",0);LinearLayout f=form();add(f,tx("fc_account",20,INK,true),0);add(f,tx(p.getString("email","").isEmpty()?"fc_not_registered":"fc_unverified",14,MUTED,false),4);add(f,tx("fc_profile_info",13,MUTED,false),5);
  EditText email=input(f,"m_email",p.getString("email",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS),country=CountryPicker.field(a,f,p.getString("country","")),region=CountryPicker.locality(a,f,"region",p.getString("region",""),country),city=CountryPicker.locality(a,f,"city",p.getString("city",""),country);
- email.setHint("name@example.com");region.setHint(tr("region"));city.setHint(tr("city"));
+ add(f,tx("fc_plan",16,INK,true),12);Spinner plan=new Spinner(a);String[] plans=new String[PlanData.KEYS.length];for(int i=0;i<plans.length;i++)plans[i]=tr(PlanData.KEYS[i])+" · "+PlanData.PRICES[i];plan.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,plans));plan.setSelection(a.selectedPlan());add(f,plan,4);add(f,tx("fc_trial",13,MUTED,false),4);email.setHint("name@example.com");region.setHint(tr("region"));city.setHint(tr("city"));
  AlertDialog d=new AlertDialog.Builder(a).setTitle(tr("m_profile")).setView(scroll(f)).setNegativeButton(tr("cancel"),null).setPositiveButton(tr("save"),null).create();
  d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{String e,c,r,m;try{e=MeterLogic.email(val(email));}catch(Exception err){email.setError(tr("ui_email_error"));return;}
  try{c=MeterLogic.country(CountryPicker.code(country));}catch(Exception err){country.setError(tr("ui_country_choose"));return;}
  try{r=MeterLogic.required(val(region));m=MeterLogic.required(val(city));}catch(Exception err){if(val(region).isEmpty())region.setError(tr("ui_region_error"));else city.setError(tr("ui_region_error"));return;}
- if(!p.edit().putString("email",e).putString("country",c).putString("region",r).putString("city",m).commit()){fail("m_invalid");return;}d.dismiss();a.show(a.page);fail("saved");}));d.show();
+ if(!p.edit().putString("email",e).putString("country",c).putString("region",r).putString("city",m).putInt("plan",PlanData.valid(plan.getSelectedItemPosition())).commit()){fail("m_invalid");return;}d.dismiss();a.show(a.page);fail("saved");}));d.show();
  }
  void profileFromHome(){profile();}
  void createObject(){LinearLayout f=form();add(f,tx("m_address_rule",14,MUTED,false),0);EditText name=input(f,"m_object_name","",TEXT),country=CountryPicker.field(a,f,""),region=CountryPicker.locality(a,f,"region","",country),city=CountryPicker.locality(a,f,"city","",country),street=input(f,"m_street","",TEXT),house=input(f,"m_house","",TEXT),unit=input(f,"m_unit","",TEXT);
