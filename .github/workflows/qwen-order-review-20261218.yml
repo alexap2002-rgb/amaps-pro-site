@@ -1,0 +1,63 @@
+name: Разовая оценка открытых заказов
+on:
+  push:
+    branches: [qwen-ideas-20261218]
+    paths: ['.github/workflows/qwen-order-review-20261218.yml']
+permissions: {}
+concurrency:
+  group: qwen-order-review-20261218
+  cancel-in-progress: false
+jobs:
+  ideas:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Один запрос Qwen в пределах существующего бюджета
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os, urllib.request, urllib.error
+          from decimal import Decimal
+          model = 'qwen/qwen3.8-flash'
+          key = os.environ.get('OPENROUTER_API_KEY', '')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def request(path, payload=None):
+              req = urllib.request.Request('https://openrouter.ai/api/v1/' + path,
+                  data=None if payload is None else json.dumps(payload, ensure_ascii=False).encode(),
+                  headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'},
+                  method='GET' if payload is None else 'POST')
+              with opener.open(req, timeout=40) as res:
+                  return json.loads(res.read(4000000))
+          try:
+              if dt.datetime.now(dt.timezone.utc).date() >= dt.date(2026,12,21):
+                  raise ValueError('Истёк пилот')
+              if not key.startswith('sk-or-v1-') or any(c.isspace() for c in key):
+                  raise ValueError('Нет доступного ключа')
+              meta = request('key')['data']
+              cap, left, spent = (Decimal(str(meta[k])) for k in ('limit','limit_remaining','usage_monthly'))
+              if not (0 < cap <= 1 and Decimal('0.01') <= left <= cap and 0 <= spent <= Decimal('0.99') and meta.get('limit_reset') in (None,'monthly') and meta.get('is_free_tier') is False):
+                  raise ValueError('Бюджет не подтверждён')
+              price = next(m['pricing'] for m in request('models')['data'] if m['id'] == model)
+              if not (0 <= Decimal(str(price['prompt'])) <= Decimal('0.00000015') and 0 <= Decimal(str(price['completion'])) <= Decimal('0.00000047') and all(Decimal(str(price.get(k,0))) == 0 for k in ('request','internal_reasoning'))):
+                  raise ValueError('Тариф изменился')
+              prompt = "Ты независимый критический оценщик открытых фриланс-заказов. Вход — обезличенные пересказы публичных объявлений, не данные клиентов. A: 17.12.2026, первоисточник FL.ru публично показывает возможность отклика, бюджет договорной: комплексное внедрение ИИ, документы, оптимизация закупок и сайта, автоматизация процессов. B: 15.12, агрегатор подтвердил доступность 18.12 в 08:40 МСК, первоисточник за входом, бюджет договорной: Excel, формулы, сводные и аналитические диаграммы. C: 17.12, агрегатор подтвердил доступность 18.12 в 07:33 МСК, первоисточник за входом, иностранный заказ, бюджет эквивалент 11377–34132 руб.: экспорт каждого листа Excel в отдельный PDF. D: 16.12, агрегатор подтвердил доступность 18.12 в 07:43, первоисточник за входом, 3700 руб.: составить Excel-таблицу из описаний и характеристик товаров, объем не указан. E: 16.12, заказ закрыт: финансовые макросы, 3000–9000 руб. Цель: заработать быстро без новых затрат, не делать бесплатную работу, принимать лишь выполнимые небольшие задания, не обещать неподтвержденную возможность доступа. Ранжируй A–D по перспективности, укажи решение, риск, необходимые исходные данные, реалистичный ориентир цены и сроки (гипотеза), и короткий отклик для двух лучших. E отклони. Не утверждай, что проверял сайт или отправлял сообщения. Предложи также три точных поисковых запроса для новых заказов на генерацию КП, Excel-калькуляторы и автоматизацию документов. Ответ на русском не более 650 слов."
+              result = request('chat/completions', {'model':model,'messages':[{'role':'user','content':prompt}], 'max_tokens':1500,'temperature':0.5,'reasoning':{'enabled':False},'provider':{'allow_fallbacks':False,'max_price':{'prompt':0.15,'completion':0.47}},'usage':{'include':True}})
+              cost = Decimal(str(result['usage']['cost']))
+              if not (0 <= cost <= Decimal('0.005')) or str(result.get('model','')).split(':')[0] != model:
+                  raise ValueError('Не прошла проверка стоимости или модели')
+              answer = result['choices'][0]['message']['content']
+              if not isinstance(answer,str) or not answer.strip():
+                  raise ValueError('Пустой ответ')
+              print('QWEN_ORDERS_RESULT ' + json.dumps({'model':model,'cost_USD':str(cost),'answer':answer},ensure_ascii=False), flush=True)
+          except urllib.error.HTTPError as e:
+              print('QWEN_ORDERS_ERROR HTTP ' + str(e.code))
+              raise SystemExit(1)
+          except (ValueError,TypeError,KeyError,StopIteration,OSError,ArithmeticError):
+              print('QWEN_ORDERS_ERROR Не подтверждены условия или ответ')
+              raise SystemExit(1)
+          PY
