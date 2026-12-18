@@ -48,7 +48,7 @@ public final class Audit {
   for(int type=0;type<3;type++)for(String[] row:parse(files[type],type)){
    if(row[0].isEmpty()||row[2].isEmpty()||!row[1].matches("[0-9]{4}-(0[1-9]|1[0-2])"))throw new IllegalArgumentException("Нужны поставщик, позиция, период YYYY-MM");
    List<String> k=Arrays.asList(row[0],row[1],row[2]);Group g=groups.get(k);if(g==null){g=new Group(row);groups.put(k,g);}
-   g.units.add(row[3]);if(!row[3].equals("кг")&&!row[3].equals("шт"))g.errors.add("Неизвестная единица");
+   g.units.add(row[3]);if(!Arrays.asList("кг","шт","л","м","м²","м³","ч","усл","компл").contains(row[3]))g.errors.add("Неизвестная единица");
    try{
     if(type==0){g.rates.add(num(row[4],2));continue;}
     String id=row[4];if(id.isEmpty())throw new IllegalArgumentException("Нет ID строки");
