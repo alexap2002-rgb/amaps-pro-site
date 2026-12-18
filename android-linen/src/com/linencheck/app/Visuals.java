@@ -11,11 +11,11 @@ import java.math.RoundingMode;
 import java.util.*;
 
 final class Visuals {
- static final int PLUM=0xff6047a5, LILAC=0xffeee8fa, MINT=0xffe1f3eb, TEAL=0xff176c58, PEACH=0xffffe7d8, RUST=0xff984724, SUN=0xfffaebc8, BLUE=0xff315f91;
+ static final int PLUM=0xff6047a5, LILAC=0xffeee8fa, MINT=0xffe9edf8, TEAL=0xff425a93, PEACH=0xffffe7d8, RUST=0xff984724, SUN=0xfffaebc8, BLUE=0xff315f91;
  static final int[] CATEGORY={0xff478f8b,0xff8c71c7,0xffdc9861,0xff5d92c4,0xffbd789c,0xff81a96f,0xffaaa69b};
  static GradientDrawable gradient(MainActivity a,int start,int end,int radius) {GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});d.setCornerRadius(a.dp(radius));return d;}
  static GradientDrawable surface(MainActivity a,int color,int stroke,int radius){GradientDrawable d=a.bg(color,radius);if(stroke!=0)d.setStroke(a.dp(1),stroke);return d;}
- static void ripple(MainActivity a,View v,android.graphics.drawable.Drawable background){v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x190f473a),background,null));v.setClickable(true);v.setFocusable(true);}
+ static void ripple(MainActivity a,View v,android.graphics.drawable.Drawable background){v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x193b3668),background,null));v.setClickable(true);v.setFocusable(true);}
  static LinearLayout row(MainActivity a){LinearLayout r=new LinearLayout(a);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
  static void weight(MainActivity a,LinearLayout row,View v,int gap){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=a.dp(gap);row.addView(v,lp);}
  static TextView label(MainActivity a,String s,int size,int color,boolean bold){return a.t(s,size,color,bold);}

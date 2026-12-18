@@ -11,12 +11,13 @@ mkdir -p build/{test,classes,dex,lib} dist
 mvn -q dependency:copy -Dartifact=com.google.zxing:core:3.5.3 -DoutputDirectory="$PWD/build/lib"
 ZX="$PWD/build/lib/core-3.5.3.jar"
 test -s "$ZX"
-javac -encoding UTF-8 -source 8 -target 8 -d build/test src/com/linencheck/app/Audit.java src/com/linencheck/app/AuditTest.java src/com/linencheck/app/Finance.java src/com/linencheck/app/FinanceTest.java src/com/linencheck/app/Receipt.java src/com/linencheck/app/TariffCheck.java src/com/linencheck/app/ReceiptTest.java src/com/linencheck/app/MeterLogic.java src/com/linencheck/app/MeterTest.java src/com/linencheck/app/ChartMath.java src/com/linencheck/app/ChartTest.java
+javac -encoding UTF-8 -source 8 -target 8 -d build/test src/com/linencheck/app/Audit.java src/com/linencheck/app/AuditTest.java src/com/linencheck/app/Finance.java src/com/linencheck/app/FinanceTest.java src/com/linencheck/app/Receipt.java src/com/linencheck/app/TariffCheck.java src/com/linencheck/app/ReceiptTest.java src/com/linencheck/app/MeterLogic.java src/com/linencheck/app/MeterTest.java src/com/linencheck/app/ChartMath.java src/com/linencheck/app/ChartTest.java src/com/linencheck/app/CategoryData.java src/com/linencheck/app/CategoryTest.java src/com/linencheck/app/LocaleText.java
 java -cp build/test com.linencheck.app.AuditTest | tee dist/test-result.txt
 java -cp build/test com.linencheck.app.FinanceTest | tee -a dist/test-result.txt
 java -cp build/test com.linencheck.app.ReceiptTest | tee -a dist/test-result.txt
 java -cp build/test com.linencheck.app.MeterTest | tee -a dist/test-result.txt
 java -cp build/test com.linencheck.app.ChartTest | tee -a dist/test-result.txt
+java -cp build/test com.linencheck.app.CategoryTest | tee -a dist/test-result.txt
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -I "$PLATFORM/android.jar" --manifest AndroidManifest.xml -o build/unsigned.apk build/res.zip
 javac -encoding UTF-8 -source 8 -target 8 -classpath "$PLATFORM/android.jar:$ZX" -d build/classes $(find src -name "*.java" ! -name "*Test.java")
@@ -25,7 +26,7 @@ jar cf build/classes.jar -C build/classes .
 zip -j build/unsigned.apk build/dex/classes.dex
 "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
 keytool -genkeypair -keystore build/pilot.jks -storepass android -keypass android -alias pilot -keyalg RSA -keysize 2048 -validity 365 -dname "CN=LinenCheck Test Build" -noprompt
-"$BT/apksigner" sign --ks build/pilot.jks --ks-pass pass:android --key-pass pass:android --out dist/FinControl-0.5.0-pilot.apk build/aligned.apk
-"$BT/apksigner" verify --verbose --print-certs dist/FinControl-0.5.0-pilot.apk | tee dist/signature.txt
-"$BT/aapt2" dump badging dist/FinControl-0.5.0-pilot.apk | tee dist/manifest.txt
-sha256sum dist/FinControl-0.5.0-pilot.apk | tee dist/SHA256.txt
+"$BT/apksigner" sign --ks build/pilot.jks --ks-pass pass:android --key-pass pass:android --out dist/FinControl-0.6.0-pilot.apk build/aligned.apk
+"$BT/apksigner" verify --verbose --print-certs dist/FinControl-0.6.0-pilot.apk | tee dist/signature.txt
+"$BT/aapt2" dump badging dist/FinControl-0.6.0-pilot.apk | tee dist/manifest.txt
+sha256sum dist/FinControl-0.6.0-pilot.apk | tee dist/SHA256.txt

@@ -1,0 +1,74 @@
+package com.linencheck.app;
+import android.app.*;
+import android.content.*;
+import android.graphics.Color;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+
+final class CategoryUI {
+ final MainActivity a;final int mode;
+ CategoryUI(MainActivity a,int mode){this.a=a;this.mode=mode;}
+ SharedPreferences prefs(){return a.getSharedPreferences("category_v6_"+mode,0);}
+ List<String> merged(List<String> base,String key){Set<String> extra=prefs().getStringSet(key,Collections.emptySet());List<String> added=new ArrayList<>(extra);Collections.sort(added);base.addAll(added);return base;}
+ List<String> allGroups(){return merged(CategoryData.groups(mode),"groups");}
+ List<String> allSubs(String group){return merged(CategoryData.children(mode,group),"sub:"+group);}
+ List<String> groups(){List<String> out=allGroups();out.removeIf(k->hidden(null,k));if(out.isEmpty())out.add("Прочее");return out;}
+ List<String> subs(String group){List<String> out=allSubs(group);out.removeIf(k->hidden(group,k));return out;}
+ String id(String parent,String key){return (parent==null?"@":parent)+String.valueOf((char)31)+key;}
+ boolean hidden(String parent,String key){return prefs().getBoolean("hide:"+id(parent,key),false);}
+ String label(String key){return label(null,key);}
+ String label(String parent,String key){return prefs().getString("alias:"+id(parent,key),key.startsWith(CategoryData.CUSTOM)?CategoryData.rawName(key):a.tr(key));}
+ void edit(String parent,String key,Runnable done){new AlertDialog.Builder(a).setTitle(label(parent,key)).setItems(new String[]{a.tr("ui_rename"),a.tr("ui_hide")},(d,n)->{
+ if(n==1){prefs().edit().putBoolean("hide:"+id(parent,key),true).commit();done.run();return;}
+ EditText name=a.field("ui_category_name",label(parent,key),android.text.InputType.TYPE_CLASS_TEXT);
+ AlertDialog x=new AlertDialog.Builder(a).setTitle(a.tr("ui_rename")).setView(name).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
+ x.setOnShowListener(v->x.getButton(-1).setOnClickListener(w->{try{String val=CategoryData.rawName(CategoryData.custom(name.getText().toString()));for(String other:parent==null?allGroups():allSubs(parent))if(!other.equals(key)&&label(parent,other).equalsIgnoreCase(val))throw new IllegalArgumentException();if(!prefs().edit().putString("alias:"+id(parent,key),val).commit())throw new IllegalStateException();x.dismiss();done.run();}catch(Exception e){name.setError(a.tr("ui_duplicate_name"));}}));x.show();
+ }).setNegativeButton(a.tr("cancel"),null).show();}
+ void restore(){List<String> ids=new ArrayList<>(),labels=new ArrayList<>();for(String g:allGroups()){if(hidden(null,g)){ids.add(id(null,g));labels.add(decorated(g));}for(String sub:allSubs(g))if(hidden(g,sub)){ids.add(id(g,sub));labels.add(label(g)+" / "+label(g,sub));}}
+ if(ids.isEmpty()){Toast.makeText(a,a.tr("ui_unspecified"),Toast.LENGTH_SHORT).show();return;}new AlertDialog.Builder(a).setTitle(a.tr("ui_restore")).setItems(labels.toArray(new String[0]),(d,n)->{prefs().edit().remove("hide:"+ids.get(n)).commit();a.show(mode);}).setNegativeButton(a.tr("cancel"),null).show();}
+
+ String icon(String key){return CategoryData.icon(mode,key);}
+ String decorated(String key){return icon(key)+"  "+label(key);}
+ boolean addName(String parent,String name){
+   String key=CategoryData.custom(name),text=CategoryData.rawName(key);
+   List<String> existing=parent==null?allGroups():allSubs(parent);
+   for(String x:existing)if(label(parent,x).equalsIgnoreCase(text))return false;
+   String pref=parent==null?"groups":"sub:"+parent;
+   Set<String> copy=new HashSet<>(prefs().getStringSet(pref,Collections.emptySet()));
+   if(copy.size()>=100)return false;copy.add(key);return prefs().edit().putStringSet(pref,copy).commit();
+ }
+ void addDialog(String group,Runnable done){EditText name=a.field("ui_category_name","",android.text.InputType.TYPE_CLASS_TEXT);
+ LinearLayout f=a.col();f.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(8));a.add(f,name,0);
+ AlertDialog d=new AlertDialog.Builder(a).setTitle(a.tr(group==null?"ui_add_category":"ui_add_own")).setView(f).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
+ d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{if(!addName(group,name.getText().toString()))throw new IllegalArgumentException();d.dismiss();done.run();}catch(Exception e){name.setError(a.tr("ui_duplicate_name"));}}));d.show();}
+ LinearLayout item(String parent,String key,String right,Runnable open,int level){
+   LinearLayout r=Visuals.row(a);r.setPadding(a.dp(level==0?10:17),a.dp(10),a.dp(10),a.dp(10));r.setMinimumHeight(a.dp(50));Visuals.ripple(a,r,a.bg(level==0?0xfff8f8fc:0xffffffff,12));r.setOnClickListener(v->open.run());
+   TextView i=a.t(icon(key),22,MainActivity.INK,false);i.setGravity(Gravity.CENTER);r.addView(i,new LinearLayout.LayoutParams(a.dp(38),-2));
+   TextView t=a.t(label(parent,key),level==0?17:15,MainActivity.INK,level==0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+   TextView arrow=a.t(right,16,MainActivity.MUTED,false);r.addView(arrow,new LinearLayout.LayoutParams(-2,-2));return r;
+ }
+ void render(LinearLayout parent){LinearLayout c=a.card(parent,MainActivity.WHITE);a.add(c,a.t("ui_categories_title",21,MainActivity.INK,true),0);a.add(c,a.t("ui_edit_hint",13,MainActivity.MUTED,false),5);
+ for(String g:groups()){LinearLayout body=a.col();body.setVisibility(View.GONE);
+   LinearLayout head=item(null,g,"⌄",()->body.setVisibility(body.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE),0);
+   head.setOnLongClickListener(v->{edit(null,g,()->a.show(mode));return true;});a.add(c,head,7);a.add(c,body,0);
+   Runnable[] refresh=new Runnable[1];refresh[0]=()->{body.removeAllViews();for(String sub:subs(g)){LinearLayout child=item(g,sub,"＋",()->a.expenseDialog(mode,g,sub),1);child.setOnLongClickListener(v->{edit(g,sub,refresh[0]);return true;});a.add(body,child,1);}
+   a.add(body,a.button("ui_add_own",()->addDialog(g,refresh[0]),false),4);
+   a.add(body,a.button("ui_add_expense",()->a.expenseDialog(mode,g,""),false),4);};refresh[0].run();}
+ a.add(c,a.button("ui_add_category",()->addDialog(null,()->a.show(mode)),false),9);a.add(c,a.button("ui_restore",this::restore,false),5);
+ }
+ final class Selection{
+   final Spinner group,sub;List<String> gs,ss;String preferred,initialGroup,lastGroup="";
+   Selection(LinearLayout f,String g,String s){group=new Spinner(a);sub=new Spinner(a);preferred=s;initialGroup=g;
+   a.add(f,a.t("Категория",14,MainActivity.MUTED,true),6);a.add(f,group,0);
+   a.add(f,a.t("ui_subcategory",14,MainActivity.MUTED,true),6);a.add(f,sub,0);
+   gs=groups();group.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,display(gs,null)));
+   group.setSelection(Math.max(0,gs.indexOf(g)));loadSubs();
+   group.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> x){}public void onItemSelected(android.widget.AdapterView<?> x,View v,int pos,long id){loadSubs();}});
+   }
+   String[] display(List<String> keys,String parent){String[] labels=new String[keys.size()];for(int i=0;i<keys.size();i++)labels[i]=keys.get(i).isEmpty()?a.tr("ui_unspecified"):icon(keys.get(i))+"  "+label(parent,keys.get(i));return labels;}
+   void loadSubs(){String current=group();if(current.equals(lastGroup)&&ss!=null)return;String previous=current.equals(initialGroup)?preferred:"";lastGroup=current;ss=subs(current);ss.add(0,"");sub.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,display(ss,group())));sub.setSelection(Math.max(0,ss.indexOf(previous)));if(current.equals(initialGroup))preferred="";}
+   String group(){int i=group.getSelectedItemPosition();return i<0||i>=gs.size()?gs.get(0):gs.get(i);}
+   String sub(){int i=sub.getSelectedItemPosition();return i<0||i>=ss.size()?"":ss.get(i);}
+ }
+}

@@ -16,3 +16,7 @@ Separate install package com.linencheck.financepilot.v4 so the earlier pilot is 
 
 ## 0.5.0 — visual pilot
 Warm ivory, teal, lavender and service-specific accents; native pictograms, actual monthly expense breakdown, six-month charts, reconciliation charts, and meter consumption trends. Meter illustrations have intentionally illegible sample readings. Seven-language UI strings for new cards. No fabricated user data. Separate package because prior pilot signing keys were temporary; data are not migrated automatically. Server email verification and official tariff feeds remain unimplemented; device validation is still required.
+
+
+## 0.6.0
+Neutral violet navigation, anchored wallet menu, localized searchable ISO country list, explicit registration region/city entry and separate property address. Expense categories and subcategories for all three workspaces, manual and QR entry, local custom names, hide/restore and rename without changing stored category IDs. Existing 0.5.0 category keys retained, legacy rows with no subcategory still display. Country list is offline; region and city are manual and not validated against a geocoding directory. Separate v6 pilot install because the old signing key was not retained; Android cannot migrate the private v5 app data. Prior app must not be deleted. No live server email verification or official tariff feeds.
