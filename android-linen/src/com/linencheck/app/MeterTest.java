@@ -18,6 +18,8 @@ final class MeterTest {
  bad(()->MeterLogic.estimate("A","A","cold","cold","Provider","","7",last,date,last,r));
  bad(()->MeterLogic.estimate("A","A","cold","cold","Provider","Decision","7","2026-12-02",date,last,r));
  bad(()->MeterLogic.estimate("A","A","cold","cold","Provider","Decision","7",last,"2026-12-17",last,r));
+ bad(()->MeterLogic.estimate("A","A","cold","cold","Provider","Decision","7",last,date,date,r));
+ bad(()->MeterLogic.estimate("A","A","cold","cold","Provider","Decision","7",last,date,last,MeterLogic.read(null,null,"10",date,today)));
  ok(MeterLogic.unit("electric").equals("kWh")&&MeterLogic.unit("gas").equals("m³"));
  System.out.println("PASS: "+n+" meter, address, date, and tariff scenarios");
  }

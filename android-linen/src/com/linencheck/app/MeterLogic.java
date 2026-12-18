@@ -24,7 +24,7 @@ final class MeterLogic {
    if(!required(objectId).equals(required(meterObject))||!type(type).equals(type(tariffType)))throw new IllegalArgumentException("Wrong object or service");
    required(provider);required(source);if(result.usage==null)throw new IllegalArgumentException("No baseline");
    LocalDate lo=LocalDate.parse(Finance.date(from)),hi=LocalDate.parse(Finance.date(through)),pd=LocalDate.parse(Finance.date(previousDate));
-   if(hi.isBefore(lo)||pd.isBefore(lo)||result.date.isAfter(hi))throw new IllegalArgumentException("Rate does not cover the whole measurement interval");
+   if(hi.isBefore(lo)||!result.date.isAfter(pd)||pd.isBefore(lo)||pd.isAfter(hi)||result.date.isBefore(lo)||result.date.isAfter(hi))throw new IllegalArgumentException("Rate does not cover the whole measurement interval");
    return result.usage.multiply(Finance.value(rate,5)).setScale(2,RoundingMode.HALF_UP);
  }
 }

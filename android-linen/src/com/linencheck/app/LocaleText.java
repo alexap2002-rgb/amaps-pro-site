@@ -181,5 +181,7 @@ final class LocaleText {
  add("m_view_photo","Посмотреть фото|View photo|Ver foto|Foto ansehen|Voir photo|Vedi foto|查看照片");
  add("m_bill","Проверить строку квитанции|Check bill line|Verificar línea de factura|Rechnungsposition prüfen|Vérifier une ligne de facture|Verifica voce bolletta|核对账单项目");
  add("m_invalid","Проверьте обязательные поля. Запись не сохранена.|Check required fields. Not saved.|Revisa campos obligatorios. No se guardó.|Pflichtfelder prüfen. Nicht gespeichert.|Vérifiez les champs requis. Non enregistré.|Verifica i campi obbligatori. Non salvato.|检查必填字段，未保存。");
+ add("m_no_property","Без объекта|No property|Sin inmueble|Kein Objekt|Aucun bien|Nessun immobile|无房产");
+ add("m_qr_property","Для ЖКХ выберите адрес объекта. Если его нет, сначала добавьте объект в разделе счётчиков.|For utilities, select the property address. Add a property in meters first if needed.|Para servicios elige la dirección. Añade antes el inmueble en contadores.|Für Nebenkosten Objektadresse wählen. Bei Bedarf zuerst im Zählerbereich hinzufügen.|Pour les charges, choisissez l’adresse. Ajoutez d’abord un bien si nécessaire.|Per le utenze scegli l’indirizzo. Se necessario aggiungi l’immobile nei contatori.|公共事业账单请选择房产地址。如未添加，请先在仪表模块添加。");
  }
 }

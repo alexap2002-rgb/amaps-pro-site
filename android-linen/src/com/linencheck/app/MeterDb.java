@@ -32,6 +32,12 @@ final class MeterDb extends SQLiteOpenHelper {
  void addMeter(String object,String type,String serial,String channel){object(object).address();MeterLogic.identity(object,type,serial);ContentValues v=new ContentValues();v.put("id",UUID.randomUUID().toString());v.put("object_id",object);v.put("type",type);v.put("serial",MeterLogic.required(serial));v.put("channel",channel.trim());getWritableDatabase().insertOrThrow("meters",null,v);}
  List<Reading> history(String id){List<Reading> list=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT date,value,usage,cost,provider,source,rate,valid_from,valid_to,photo FROM readings WHERE meter_id=? ORDER BY date DESC LIMIT 200",new String[]{id})){while(c.moveToNext())list.add(new Reading(row(c)));}return list;}
  Reading last(String id){List<Reading> r=history(id);return r.isEmpty()?null:r.get(0);}
+ void cleanupPhotos(File folder){
+  if(!folder.isDirectory())return;
+  Set<String> used=new HashSet<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT photo FROM readings WHERE photo<>''",null)){while(c.moveToNext())used.add(c.getString(0));}
+  File[] files=folder.listFiles();if(files==null)return;
+  for(File f:files)if(f.isFile()&&f.getName().matches("[0-9a-f-]{36}\\.jpg")&&!used.contains(f.getName()))f.delete();
+ }
  void save(Meter m,String val,String date,String rate,String provider,String source,String from,String to,String photo){
  SQLiteDatabase d=getWritableDatabase();d.beginTransaction();try{
  Meter actual=meter(m.id);if(!actual.object.equals(m.object)||!actual.type.equals(m.type))throw new IllegalArgumentException("Wrong meter");Obj o=object(m.object);o.address();
