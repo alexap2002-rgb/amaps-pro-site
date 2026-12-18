@@ -1,0 +1,69 @@
+package com.linencheck.app;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.view.*;
+import android.widget.*;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.*;
+
+final class Visuals {
+ static final int PLUM=0xff6047a5, LILAC=0xffeee8fa, MINT=0xffe1f3eb, TEAL=0xff176c58, PEACH=0xffffe7d8, RUST=0xff984724, SUN=0xfffaebc8, BLUE=0xff315f91;
+ static final int[] CATEGORY={0xff478f8b,0xff8c71c7,0xffdc9861,0xff5d92c4,0xffbd789c,0xff81a96f,0xffaaa69b};
+ static GradientDrawable gradient(MainActivity a,int start,int end,int radius) {GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});d.setCornerRadius(a.dp(radius));return d;}
+ static GradientDrawable surface(MainActivity a,int color,int stroke,int radius){GradientDrawable d=a.bg(color,radius);if(stroke!=0)d.setStroke(a.dp(1),stroke);return d;}
+ static void ripple(MainActivity a,View v,android.graphics.drawable.Drawable background){v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x190f473a),background,null));v.setClickable(true);v.setFocusable(true);}
+ static LinearLayout row(MainActivity a){LinearLayout r=new LinearLayout(a);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
+ static void weight(MainActivity a,LinearLayout row,View v,int gap){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=a.dp(gap);row.addView(v,lp);}
+ static TextView label(MainActivity a,String s,int size,int color,boolean bold){return a.t(s,size,color,bold);}
+ static View dot(MainActivity a,int color){View v=new View(a);v.setBackground(a.bg(color,5));v.setLayoutParams(new LinearLayout.LayoutParams(a.dp(10),a.dp(10)));return v;}
+ static LinearLayout iconBadge(MainActivity a,String kind,int fg,int bg,int size){LinearLayout icon=new LinearLayout(a);icon.setGravity(Gravity.CENTER);icon.setBackground(a.bg(bg,15));icon.addView(new Glyph(a,kind,fg),new LinearLayout.LayoutParams(a.dp(size),a.dp(size)));return icon;}
+ static void iconIn(MainActivity a,LinearLayout row,String kind,int fg,int bg){LinearLayout icon=iconBadge(a,kind,fg,bg,26);row.addView(icon,new LinearLayout.LayoutParams(a.dp(48),a.dp(48)));}
+ static LinearLayout hero(MainActivity a,LinearLayout parent,int start,int end){LinearLayout c=a.col();c.setPadding(a.dp(20),a.dp(20),a.dp(20),a.dp(20));c.setBackground(gradient(a,start,end,25));a.add(parent,c,12);return c;}
+ static void actionPair(MainActivity a,LinearLayout parent,String first,String firstIcon,Runnable one,String second,String secondIcon,Runnable two){LinearLayout r=row(a);r.setGravity(Gravity.TOP);LinearLayout x=actionTile(a,first,firstIcon,TEAL,MINT,one),y=actionTile(a,second,secondIcon,PLUM,LILAC,two);weight(a,r,x,0);weight(a,r,y,10);a.add(parent,r,12);}
+ static LinearLayout actionTile(MainActivity a,String title,String kind,int fg,int pale,Runnable onClick){
+ LinearLayout tile=a.col();tile.setPadding(a.dp(14),a.dp(14),a.dp(14),a.dp(14));tile.setMinimumHeight(a.dp(114));
+ ripple(a,tile,surface(a,pale,0,20));tile.setOnClickListener(v->onClick.run());tile.setContentDescription(a.tr(title));
+ LinearLayout icon=iconBadge(a,kind,fg,0xffffffff,26);tile.addView(icon,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));a.add(tile,a.t(title,16,fg,true),10);return tile;}
+ static void section(MainActivity a,LinearLayout parent,String title,String detail,String icon,int color,int pale,Runnable open){LinearLayout card=row(a);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(a.dp(15),a.dp(15),a.dp(15),a.dp(15));ripple(a,card,surface(a,MainActivity.WHITE,0xffe6e5df,20));card.setOnClickListener(v->open.run());iconIn(a,card,icon,color,pale);LinearLayout text=a.col();LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,-2,1);l.leftMargin=a.dp(13);l.rightMargin=a.dp(10);card.addView(text,l);a.add(text,a.t(title,20,MainActivity.INK,true),0);a.add(text,a.t(detail,14,MainActivity.MUTED,false),5);card.addView(new Glyph(a,"chevron",color),new LinearLayout.LayoutParams(a.dp(19),a.dp(19)));a.add(parent,card,10);}
+ static void metric(MainActivity a,LinearLayout parent,String title,String value,int color,int bg){LinearLayout c=a.col();c.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));c.setBackground(a.bg(bg,16));a.add(c,a.t(title,13,color,true),0);a.add(c,a.t(value,19,color,true),5);weight(a,parent,c,parent.getChildCount()==0?0:8);}
+ static void indicator(MainActivity a,LinearLayout parent,BigDecimal first,BigDecimal second,int firstColor,int secondColor){Segments v=new Segments(a,new BigDecimal[]{first,second},new int[]{firstColor,secondColor});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.dp(10));lp.topMargin=a.dp(12);parent.addView(v,lp);v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ static void donut(MainActivity a,LinearLayout parent,BigDecimal[] values,int[] colors,String center,String subtitle){FrameLayout f=new FrameLayout(a);Ring r=new Ring(a,values,colors);f.addView(r,new FrameLayout.LayoutParams(-1,-1));LinearLayout inside=a.col();inside.setGravity(Gravity.CENTER);TextView number=a.t(center,24,MainActivity.INK,true);number.setGravity(Gravity.CENTER);number.setMaxLines(2);number.setAutoSizeTextTypeUniformWithConfiguration(12,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);inside.addView(number,new LinearLayout.LayoutParams(-1,a.dp(58)));TextView sub=a.t(subtitle,13,MainActivity.MUTED,false);sub.setGravity(Gravity.CENTER);inside.addView(sub,new LinearLayout.LayoutParams(-1,-2));FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(a.dp(130),-2,Gravity.CENTER);f.addView(inside,ip);LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,a.dp(200));fp.topMargin=a.dp(10);parent.addView(f,fp);r.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ static void legend(MainActivity a,LinearLayout parent,String name,String val,int color){LinearLayout row=row(a);row.setPadding(0,a.dp(6),0,a.dp(6));row.addView(dot(a,color),new LinearLayout.LayoutParams(a.dp(11),a.dp(11)));TextView l=a.t(name,14,MainActivity.MUTED,false);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=a.dp(9);lp.rightMargin=a.dp(8);row.addView(l,lp);TextView r=a.t(val,15,MainActivity.INK,true);r.setGravity(Gravity.END);row.addView(r,new LinearLayout.LayoutParams(-2,-2));a.add(parent,row,0);}
+ static void bars(MainActivity a,LinearLayout parent,BigDecimal[] values,String[] ticks,int[] colors){if(values.length==0)return;Bars chart=new Bars(a,values,ticks,colors);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.dp(158));lp.topMargin=a.dp(8);parent.addView(chart,lp);chart.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ static void horizontal(MainActivity a,LinearLayout parent,String label,String val,BigDecimal value,BigDecimal max,int color){a.line(parent,label,val,MainActivity.INK);Segments bar=new Segments(a,new BigDecimal[]{value,max.subtract(value).max(BigDecimal.ZERO)},new int[]{color,0xffe9e9e4});LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,a.dp(10));p.topMargin=a.dp(6);parent.addView(bar,p);bar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ static class Glyph extends View {
+ final String kind;final int color;final Paint p=new Paint(3);Glyph(Context c,String k,int fg){super(c);kind=k;color=fg;setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ void line(Canvas c,float... xy){Path z=new Path();z.moveTo(xy[0],xy[1]);for(int i=2;i<xy.length;i+=2)z.lineTo(xy[i],xy[i+1]);c.drawPath(z,p);}
+ @Override protected void onDraw(Canvas c){super.onDraw(c);float size=Math.min(getWidth(),getHeight());c.save();c.translate((getWidth()-size)/2,(getHeight()-size)/2);c.scale(size/24f,size/24f);p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
+ switch(kind){
+ case "scan":line(c,3,8,3,3,8,3);line(c,16,3,21,3,21,8);line(c,21,16,21,21,16,21);line(c,8,21,3,21,3,16);c.drawRect(7,7,10,10,p);c.drawRect(14,7,17,10,p);c.drawRect(7,14,10,17,p);line(c,14,15,17,15,17,18);break;
+ case "meter":c.drawArc(3,4,21,22,195,330,false,p);line(c,12,13,16,8);c.drawCircle(12,13,1.3f,p);line(c,4.7f,9,6.6f,10.2f);line(c,12,5,12,7);line(c,19.3f,9,17.4f,10.2f);line(c,8,18,16,18);break;
+ case "home":line(c,2.5f,11,12,3,21.5f,11);line(c,5,10,5,21,10,21,10,15,14,15,14,21,19,21,19,10);break;
+ case "chart":line(c,3,4,3,21,21,21);c.drawRoundRect(6,13,9,19,0.6f,0.6f,p);c.drawRoundRect(11,9,14,19,0.6f,0.6f,p);c.drawRoundRect(16,5,19,19,0.6f,0.6f,p);break;
+ case "briefcase":c.drawRoundRect(3,7,21,20,3,3,p);c.drawRoundRect(8,3,16,7,1,1,p);line(c,3,12,21,12);line(c,10,12,10,15,14,15,14,12);break;
+ case "wallet":c.drawRoundRect(3,5,21,20,3,3,p);line(c,3,8,17,8);c.drawRoundRect(15,11,22,16,2,2,p);c.drawCircle(17.5f,13.5f,0.5f,p);break;
+ case "profile":c.drawCircle(12,7,3.8f,p);c.drawArc(4,13,20,24,180,180,false,p);break;
+ case "globe":c.drawCircle(12,12,9,p);c.drawOval(8,3,16,21,p);line(c,3,12,21,12);break;
+ case "chevron":line(c,9,6,15,12,9,18);break;
+ case "plus":line(c,12,5,12,19);line(c,5,12,19,12);break;
+ case "receipt":line(c,5,3,19,3,19,21,16,18,12,21,8,18,5,21,5,3);line(c,9,8,15,8);line(c,9,12,15,12);break;
+ default:c.drawCircle(12,12,9,p);line(c,9,12,11,14,16,9);
+ }c.restore();}
+ }
+ static class Ring extends View {
+ final BigDecimal[] values;final int[] colors;final Paint p=new Paint(3);Ring(Context c,BigDecimal[] v,int[] colors){super(c);this.values=v.clone();this.colors=colors.clone();}
+ @Override protected void onDraw(Canvas c){super.onDraw(c);float sz=Math.min(getWidth(),getHeight())*.94f,cx=getWidth()/2f,cy=getHeight()/2f,stroke=sz*.13f,rad=(sz-stroke)/2;RectF r=new RectF(cx-rad,cy-rad,cx+rad,cy+rad);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(stroke);p.setStrokeCap(Paint.Cap.BUTT);p.setColor(0xffe8e8e2);c.drawOval(r,p);float start=-90;double[] parts=ChartMath.parts(values);int count=0;for(double v:parts)if(v>0)count++;for(int i=0;i<parts.length;i++){float sweep=(float)(parts[i]*360);if(sweep<=0)continue;float gap=count>1?Math.min(3,sweep*.18f):0;p.setColor(colors[i%colors.length]);c.drawArc(r,start+gap/2,sweep-gap,false,p);start+=sweep;}}
+ }
+ static class Segments extends View {
+ final BigDecimal[] values;final int[] colors;Paint p=new Paint(3);Segments(Context c,BigDecimal[] v,int[] colors){super(c);values=v.clone();this.colors=colors.clone();}
+ @Override protected void onDraw(Canvas c){float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;Path clip=new Path();clip.addRoundRect(0,0,w,h,h/2,h/2,Path.Direction.CW);c.save();c.clipPath(clip);p.setColor(0xffe9e9e4);c.drawRect(0,0,w,h,p);float x=0;double[] fractions=ChartMath.parts(values);for(int i=0;i<fractions.length;i++){float bw=(float)(w*fractions[i]);if(bw>0){p.setColor(colors[i%colors.length]);c.drawRect(x,0,x+bw,h,p);}x+=bw;}c.restore();}
+ }
+ static class Bars extends View {
+ final BigDecimal[] values;final String[] ticks;final int[] colors;final Paint p=new Paint(3);Bars(Context c,BigDecimal[] v,String[] t,int[] colors){super(c);values=v.clone();ticks=t.clone();this.colors=colors.clone();}
+ @Override protected void onDraw(Canvas c){super.onDraw(c);float den=getResources().getDisplayMetrics().density,scale=getResources().getDisplayMetrics().scaledDensity;float w=getWidth(),h=getHeight();float top=10*den,bottom=Math.max(top,h-28*den),margin=4*den,area=w-2*margin;if(area<=0||values.length==0)return;float cell=area/values.length;float bw=Math.min(32*den,cell*.55f);double[] f=ChartMath.normalized(values);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(den);p.setColor(0xffe4e6df);for(int i=0;i<4;i++){float y=top+(bottom-top)*i/3;c.drawLine(margin,y,w-margin,y,p);}p.setStyle(Paint.Style.FILL);for(int i=0;i<values.length;i++){float cx=margin+cell*(i+.5f);float bar=(float)(f[i]*(bottom-top));p.setColor(0xfff0f0eb);c.drawRoundRect(cx-bw/2,top,cx+bw/2,bottom,6*den,6*den,p);if(bar>0){p.setColor(colors[i%colors.length]);c.drawRoundRect(cx-bw/2,bottom-bar,cx+bw/2,bottom,Math.min(6*den,bar/2),Math.min(6*den,bar/2),p);}if(i<ticks.length){p.setColor(MainActivity.MUTED);p.setTextAlign(Paint.Align.CENTER);p.setTextSize(Math.min(11*scale,cell/3.2f));c.drawText(ticks[i],cx,h-8*den,p);}}}
+ }
+}

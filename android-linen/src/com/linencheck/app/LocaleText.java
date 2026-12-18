@@ -7,6 +7,36 @@ final class LocaleText {
  static void add(String key,String row){String[] x=row.split("\\|",-1);if(x.length!=7)throw new IllegalArgumentException(key);DATA.put(key,x);}
  static String tr(String code,String key){int i=Arrays.asList(CODES).indexOf(code);String[] x=DATA.get(key);return x==null?key:x[Math.max(i,0)];}
  static {
+ add("ui_demo_diff","Демонстрация · расхождения|Demo · discrepancies|Demo · diferencias|Demo · Abweichungen|Démo · écarts|Demo · scostamenti|演示 · 差异");
+ add("ui_positive_diff","Положительные отклонения|Positive differences|Diferencias positivas|Positive Abweichungen|Écarts positifs|Scostamenti positivi|正差额");
+ add("ui_not_proven","Не подтверждённая переплата|Unconfirmed overcharge|Sobrecargo no confirmado|Unbestätigte Überzahlung|Trop-perçu non confirmé|Sovrapprezzo non confermato|未确认的多收金额");
+ add("ui_welcome","Ваши финансы|Your finances|Tus finanzas|Ihre Finanzen|Vos finances|Le tue finanze|您的财务");
+ add("ui_month_spend","Расходы за месяц|Monthly expenses|Gastos del mes|Monatsausgaben|Dépenses du mois|Spese del mese|本月支出");
+ add("ui_paid","Оплачено|Paid|Pagado|Bezahlt|Payé|Pagato|已支付");
+ add("ui_due","К оплате|Unpaid|Pendiente|Offen|À payer|Da pagare|待支付");
+ add("ui_empty_month","Добавьте первый расход или квитанцию.|Add your first expense or bill.|Añade tu primer gasto o factura.|Erste Ausgabe oder Rechnung hinzufügen.|Ajoutez une première dépense ou facture.|Aggiungi la prima spesa o bolletta.|添加第一笔支出或账单。");
+ add("ui_workspaces","Ваши разделы|Your spaces|Tus espacios|Ihre Bereiche|Vos espaces|Le tue aree|您的空间");
+ add("ui_personal_desc","Журнал расходов и коммунальные платежи|Expenses and utility bills|Gastos y servicios|Ausgaben und Nebenkosten|Dépenses et factures|Spese e utenze|支出与公共事业账单");
+ add("ui_small_desc","Документы и проверка начислений|Documents and charge checks|Documentos y verificación|Belege und Prüfung|Documents et vérification|Documenti e controlli|单据与费用核对");
+ add("ui_medium_desc","Сверка и контроль отчётности|Reconciliation and reporting|Conciliación e informes|Abgleich und Berichte|Rapprochement et rapports|Riconciliazione e report|对账与报告");
+ add("ui_profile_desc","Email и регион регистрации|Email and registration region|Correo y región de registro|E-Mail und Registrierungsregion|E-mail et région d’inscription|Email e regione di registrazione|邮箱与注册地区");
+ add("ui_pilot","Пилотная версия · данные на устройстве|Pilot · data stays on device|Piloto · datos locales|Pilot · lokale Daten|Pilote · données locales|Pilota · dati locali|试用版 · 数据仅存本机");
+ add("ui_add_expense","Добавить расход|Add expense|Añadir gasto|Ausgabe hinzufügen|Ajouter une dépense|Aggiungi spesa|添加支出");
+ add("ui_month_pick","Выбрать месяц|Choose month|Elegir mes|Monat wählen|Choisir le mois|Scegli mese|选择月份");
+ add("ui_categories","Куда уходят деньги|Spending breakdown|Distribución del gasto|Ausgabenverteilung|Répartition des dépenses|Distribuzione spese|支出分类");
+ add("ui_total","Всего|Total|Total|Gesamt|Total|Totale|合计");
+ add("ui_trend","Расходы за 6 месяцев|Six-month spending|Gastos de 6 meses|Ausgaben: 6 Monate|Dépenses sur 6 mois|Spese di 6 mesi|六个月支出");
+ add("ui_business_desc","Сопоставление документов и анализ расхождений|Document matching and discrepancy analysis|Conciliación y diferencias|Belegabgleich und Abweichungen|Rapprochement et écarts|Riconciliazione e scostamenti|单据核对与差异分析");
+ add("ui_files_loaded","Загружено файлов|Files loaded|Archivos cargados|Dateien geladen|Fichiers chargés|File caricati|已载入文件");
+ add("ui_compared","Сопоставлено|Matched|Conciliados|Abgeglichen|Rapprochés|Abbinati|已匹配");
+ add("ui_review","Требуют проверки|Need review|Revisar|Zu prüfen|À vérifier|Da verificare|待核对");
+ add("ui_comparison","Сравнение сумм|Amount comparison|Comparación de importes|Betragsvergleich|Comparaison des montants|Confronto importi|金额对比");
+ add("ui_negative","Недоначисление|Underbilling|Facturación inferior|Zu wenig berechnet|Sous-facturation|Sottofatturazione|少计金额");
+ add("ui_check_results","Результаты проверки|Check results|Resultados|Prüfergebnisse|Résultats|Risultati|核对结果");
+ add("ui_rows","Строк|Rows|Filas|Zeilen|Lignes|Righe|行");
+ add("ui_no_issues","Без расхождений|No discrepancies|Sin diferencias|Ohne Abweichungen|Sans écarts|Senza differenze|无差异");
+ add("ui_meter_count","Приборов|Meters|Contadores|Zähler|Compteurs|Contatori|仪表数");
+ add("ui_usage_trend","Динамика потребления|Usage trend|Tendencia de consumo|Verbrauchsverlauf|Évolution de consommation|Andamento consumi|用量趋势");
  add("language","Язык|Language|Idioma|Sprache|Langue|Lingua|语言");
  add("scan","Сканировать QR|Scan QR|Escanear QR|QR scannen|Scanner QR|Scansiona QR|扫描二维码");
  add("scan_instruction","Наведите камеру на QR-код|Point the camera at the QR code|Apunta la cámara al QR|Kamera auf QR-Code richten|Visez le code QR|Inquadra il codice QR|将摄像头对准二维码");
