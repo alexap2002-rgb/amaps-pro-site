@@ -1,4 +1,4 @@
-name: FinControl Android 0.8.1 pilot
+name: FinControl Android 0.9.0 pilot
 on:
   push:
     branches: [linencheck-android-mvp-20261218]
@@ -20,7 +20,7 @@ jobs:
       - name: Archive tested APK
         uses: actions/upload-artifact@v4
         with:
-          name: FinControl-Android-0.8.1-pilot
+          name: FinControl-Android-0.9.0-pilot
           path: android-linen/dist/
           retention-days: 7
           if-no-files-found: error

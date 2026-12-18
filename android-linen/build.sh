@@ -33,13 +33,13 @@ if [[ -n "${FINCONTROL_KEYSTORE_B64:-}" || -n "${FINCONTROL_KEYSTORE_PASS:-}" ||
   umask 077
   printf '%s' "$FINCONTROL_KEYSTORE_B64" | base64 -d > build/pilot.jks
   trap 'rm -f build/pilot.jks' EXIT
-  "$BT/apksigner" sign --ks build/pilot.jks --ks-key-alias pilot --ks-pass env:FINCONTROL_KEYSTORE_PASS --key-pass env:FINCONTROL_KEY_PASS --out dist/FinControl-0.8.1-pilot.apk build/aligned.apk
+  "$BT/apksigner" sign --ks build/pilot.jks --ks-key-alias pilot --ks-pass env:FINCONTROL_KEYSTORE_PASS --key-pass env:FINCONTROL_KEY_PASS --out dist/FinControl-0.9.0-pilot.apk build/aligned.apk
   echo "Project signing key configured" > dist/signing-mode.txt
 else
   keytool -genkeypair -keystore build/pilot.jks -storepass android -keypass android -alias pilot -keyalg RSA -keysize 2048 -validity 365 -dname "CN=LinenCheck Test Build" -noprompt
-  "$BT/apksigner" sign --ks build/pilot.jks --ks-pass pass:android --key-pass pass:android --out dist/FinControl-0.8.1-pilot.apk build/aligned.apk
+  "$BT/apksigner" sign --ks build/pilot.jks --ks-pass pass:android --key-pass pass:android --out dist/FinControl-0.9.0-pilot.apk build/aligned.apk
   echo "Temporary pilot signing key; no in-place update from prior pilot" > dist/signing-mode.txt
 fi
-"$BT/apksigner" verify --verbose --print-certs dist/FinControl-0.8.1-pilot.apk | tee dist/signature.txt
-"$BT/aapt2" dump badging dist/FinControl-0.8.1-pilot.apk | tee dist/manifest.txt
-sha256sum dist/FinControl-0.8.1-pilot.apk | tee dist/SHA256.txt
+"$BT/apksigner" verify --verbose --print-certs dist/FinControl-0.9.0-pilot.apk | tee dist/signature.txt
+"$BT/aapt2" dump badging dist/FinControl-0.9.0-pilot.apk | tee dist/manifest.txt
+sha256sum dist/FinControl-0.9.0-pilot.apk | tee dist/SHA256.txt

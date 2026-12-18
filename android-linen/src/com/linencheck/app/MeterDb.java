@@ -13,14 +13,15 @@ final class MeterDb extends SQLiteOpenHelper {
  }
  static class Meter{final String id,object,type,serial,channel;Meter(String[] x){id=x[0];object=x[1];type=x[2];serial=x[3];channel=x[4];}}
  static class Reading{final String date,value,usage,cost,provider,source,rate,from,to,photo;Reading(String[] x){date=x[0];value=x[1];usage=x[2];cost=x[3];provider=x[4];source=x[5];rate=x[6];from=x[7];to=x[8];photo=x[9];}}
- MeterDb(Context c){super(c,"fincontrol_meters.db",null,1);}
+ MeterDb(Context c){super(c,"fincontrol_meters.db",null,2);}
  @Override public void onConfigure(SQLiteDatabase db){db.setForeignKeyConstraintsEnabled(true);}
  @Override public void onCreate(SQLiteDatabase db){
  db.execSQL("CREATE TABLE objects(id TEXT PRIMARY KEY, name TEXT NOT NULL, country TEXT NOT NULL, region TEXT NOT NULL, city TEXT NOT NULL, street TEXT NOT NULL, house TEXT NOT NULL, unit TEXT NOT NULL)");
  db.execSQL("CREATE TABLE meters(id TEXT PRIMARY KEY, object_id TEXT NOT NULL REFERENCES objects(id), type TEXT NOT NULL, serial TEXT COLLATE NOCASE NOT NULL, channel TEXT COLLATE NOCASE NOT NULL, UNIQUE(object_id,type,serial,channel))");
  db.execSQL("CREATE TABLE readings(meter_id TEXT NOT NULL REFERENCES meters(id), date TEXT NOT NULL, value TEXT NOT NULL, usage TEXT NOT NULL, cost TEXT NOT NULL, provider TEXT NOT NULL, source TEXT NOT NULL, rate TEXT NOT NULL, valid_from TEXT NOT NULL, valid_to TEXT NOT NULL, photo TEXT NOT NULL, PRIMARY KEY(meter_id,date))");
+ db.execSQL("CREATE INDEX IF NOT EXISTS idx_reading_date ON readings(date)");
  }
- @Override public void onUpgrade(SQLiteDatabase d,int old,int now){throw new IllegalStateException("Unsupported migration");}
+ @Override public void onUpgrade(SQLiteDatabase d,int old,int now){if(old==1&&now==2){d.execSQL("CREATE INDEX IF NOT EXISTS idx_reading_date ON readings(date)");return;}throw new IllegalStateException("Unsupported migration");}
  static String[] row(Cursor c){String[] a=new String[c.getColumnCount()];for(int i=0;i<a.length;i++)a[i]=c.getString(i);return a;}
  List<Obj> objects(){List<Obj> list=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT id,name,country,region,city,street,house,unit FROM objects ORDER BY name,id",null)){while(c.moveToNext())list.add(new Obj(row(c)));}return list;}
  Obj object(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT id,name,country,region,city,street,house,unit FROM objects WHERE id=?",new String[]{id})){if(c.moveToFirst())return new Obj(row(c));}throw new IllegalArgumentException("Object not found");}
