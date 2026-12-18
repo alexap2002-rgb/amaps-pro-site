@@ -1,0 +1,63 @@
+name: Критический аудит продукта
+on:
+  push:
+    branches: [qwen-ideas-20261218]
+    paths: ['.github/workflows/qwen-product-review-20261218.yml']
+permissions: {}
+concurrency:
+  group: qwen-product-review-20261218
+  cancel-in-progress: false
+jobs:
+  ideas:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Один запрос Qwen в пределах существующего бюджета
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os, urllib.request, urllib.error
+          from decimal import Decimal
+          model = 'qwen/qwen3.8-flash'
+          key = os.environ.get('OPENROUTER_API_KEY', '')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def request(path, payload=None):
+              req = urllib.request.Request('https://openrouter.ai/api/v1/' + path,
+                  data=None if payload is None else json.dumps(payload, ensure_ascii=False).encode(),
+                  headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'},
+                  method='GET' if payload is None else 'POST')
+              with opener.open(req, timeout=40) as res:
+                  return json.loads(res.read(4000000))
+          try:
+              if dt.datetime.now(dt.timezone.utc).date() >= dt.date(2026,12,21):
+                  raise ValueError('Истёк пилот')
+              if not key.startswith('sk-or-v1-') or any(c.isspace() for c in key):
+                  raise ValueError('Нет доступного ключа')
+              meta = request('key')['data']
+              cap, left, spent = (Decimal(str(meta[k])) for k in ('limit','limit_remaining','usage_monthly'))
+              if not (0 < cap <= 1 and Decimal('0.01') <= left <= cap and 0 <= spent <= Decimal('0.99') and meta.get('limit_reset') in (None,'monthly') and meta.get('is_free_tier') is False):
+                  raise ValueError('Бюджет не подтверждён')
+              price = next(m['pricing'] for m in request('models')['data'] if m['id'] == model)
+              if not (0 <= Decimal(str(price['prompt'])) <= Decimal('0.00000015') and 0 <= Decimal(str(price['completion'])) <= Decimal('0.00000047') and all(Decimal(str(price.get(k,0))) == 0 for k in ('request','internal_reasoning'))):
+                  raise ValueError('Тариф изменился')
+              prompt = "Ты Qwen, независимый соразработчик. Задача: автономный продукт без новых вложений, минимум участия владельца. Рынок: сравнение КП уже предлагают Intellos, IntDoc, Аливия; FL услуги 2990 ₽. Гостиничный аудит счетов за прачечную: зарубежные Atrium, PROSPARC, LossLess уже существуют. Российские материалы подтверждают процесс: согласованный тариф за кг/шт, накладные приема/выдачи и месячный акт. Гипотеза узкой ниши: независимый локальный сверщик счета прачечной с тарифом и фактическими накладными для небольших российских отелей без внедрения 1С/PMS, без отправки документов на сервер. Не утверждаем отсутствие конкурентов и спрос. Предложи контраргументы, минимальную коммерческую проверку, реалистичную цену гипотезу, строгий алгоритм расчета по нормализованным CSV (идентификатор поставщика, период, артикул, единица, количество, тариф, сумма; дубли, несходство единиц, неполные данные) и 8 конкретных тестов с ожидаемыми итогами. Выбери не более одной альтернативной ниши, если она существенно лучше. Не придумывай внешние факты, отвечай по-русски до 600 слов. Не проси данные заказчиков; вход только обезличенная синтетика."
+              result = request('chat/completions', {'model':model,'messages':[{'role':'user','content':prompt}], 'max_tokens':1500,'temperature':0.5,'reasoning':{'enabled':False},'provider':{'allow_fallbacks':False,'max_price':{'prompt':0.15,'completion':0.47}},'usage':{'include':True}})
+              cost = Decimal(str(result['usage']['cost']))
+              if not (0 <= cost <= Decimal('0.005')) or str(result.get('model','')).split(':')[0] != model:
+                  raise ValueError('Не прошла проверка стоимости или модели')
+              answer = result['choices'][0]['message']['content']
+              if not isinstance(answer,str) or not answer.strip():
+                  raise ValueError('Пустой ответ')
+              print('QWEN_PRODUCT_RESULT ' + json.dumps({'model':model,'cost_USD':str(cost),'answer':answer},ensure_ascii=False), flush=True)
+          except urllib.error.HTTPError as e:
+              print('QWEN_PRODUCT_ERROR HTTP ' + str(e.code))
+              raise SystemExit(1)
+          except (ValueError,TypeError,KeyError,StopIteration,OSError,ArithmeticError):
+              print('QWEN_PRODUCT_ERROR Не подтверждены условия или ответ')
+              raise SystemExit(1)
+          PY
