@@ -34,7 +34,7 @@ final class MeterUI {
  ScrollView scroll(LinearLayout p){ScrollView sc=new ScrollView(a);sc.addView(p);return sc;}
  void dialog(String title,LinearLayout f, Runnable submit){AlertDialog d=new AlertDialog.Builder(a).setTitle(tr(title)).setView(scroll(f)).setNegativeButton(tr("cancel"),null).setPositiveButton(tr("save"),null).create();d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{try{submit.run();d.dismiss();a.show(MainActivity.METERS);}catch(Exception e){fail("m_invalid");}}));d.show();}
  void profile(){android.content.SharedPreferences p=a.getSharedPreferences("profile_local_v4",0);LinearLayout f=form();add(f,tx("ui_profile_hint",14,MUTED,false),0);
- EditText email=input(f,"m_email",p.getString("email",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS),country=CountryPicker.field(a,f,p.getString("country","")),region=input(f,"region",p.getString("region",""),TEXT),city=input(f,"city",p.getString("city",""),TEXT);
+ EditText email=input(f,"m_email",p.getString("email",""),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS),country=CountryPicker.field(a,f,p.getString("country","")),region=CountryPicker.locality(a,f,"region",p.getString("region",""),country),city=CountryPicker.locality(a,f,"city",p.getString("city",""),country);
  email.setHint("name@example.com");region.setHint(tr("region"));city.setHint(tr("city"));
  AlertDialog d=new AlertDialog.Builder(a).setTitle(tr("m_profile")).setView(scroll(f)).setNegativeButton(tr("cancel"),null).setPositiveButton(tr("save"),null).create();
  d.setOnShowListener(x->d.getButton(-1).setOnClickListener(v->{String e,c,r,m;try{e=MeterLogic.email(val(email));}catch(Exception err){email.setError(tr("ui_email_error"));return;}
@@ -43,7 +43,7 @@ final class MeterUI {
  if(!p.edit().putString("email",e).putString("country",c).putString("region",r).putString("city",m).commit()){fail("m_invalid");return;}d.dismiss();a.show(a.page);fail("saved");}));d.show();
  }
  void profileFromHome(){profile();}
- void createObject(){LinearLayout f=form();add(f,tx("m_address_rule",14,MUTED,false),0);EditText name=input(f,"m_object_name","",TEXT),country=CountryPicker.field(a,f,""),region=input(f,"region","",TEXT),city=input(f,"city","",TEXT),street=input(f,"m_street","",TEXT),house=input(f,"m_house","",TEXT),unit=input(f,"m_unit","",TEXT);
+ void createObject(){LinearLayout f=form();add(f,tx("m_address_rule",14,MUTED,false),0);EditText name=input(f,"m_object_name","",TEXT),country=CountryPicker.field(a,f,""),region=CountryPicker.locality(a,f,"region","",country),city=CountryPicker.locality(a,f,"city","",country),street=input(f,"m_street","",TEXT),house=input(f,"m_house","",TEXT),unit=input(f,"m_unit","",TEXT);
  dialog("m_add_object",f,()->{objectId=db.addObject(val(name),CountryPicker.code(country),val(region),val(city),val(street),val(house),val(unit));a.getSharedPreferences("meter_ui",0).edit().putString("object",objectId).apply();reset();});
  }
  MeterDb.Obj current(){try{return db.object(objectId);}catch(Exception e){List<MeterDb.Obj> list=db.objects();if(list.isEmpty())return null;objectId=list.get(0).id;return list.get(0);}}

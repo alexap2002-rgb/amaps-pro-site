@@ -47,7 +47,7 @@ final class FeatureUI {
   }}
  String regionLabel(){return CountryPicker.label(prefs().getString("country",""),a.language())+" "+prefs().getString("region","")+" "+prefs().getString("city","");}
  void region(){LinearLayout f=form();a.add(f,a.t(s(mode==MainActivity.PERSONAL?"profile_note":"tax_warning"),14,MainActivity.MUTED,false),0);
-  EditText country=CountryPicker.field(a,f,prefs().getString("country","")),region=input(f,"region",prefs().getString("region",""),TEXT),city=input(f,"city",prefs().getString("city",""),TEXT),property=input(f,"property",prefs().getString("property",""),TEXT);
+  EditText country=CountryPicker.field(a,f,prefs().getString("country","")),region=CountryPicker.locality(a,f,"region",prefs().getString("region",""),country),city=CountryPicker.locality(a,f,"city",prefs().getString("city",""),country),property=input(f,"property",prefs().getString("property",""),TEXT);
   // Only personal property is suggested by device location; business registration is always explicit.
   if(mode==MainActivity.PERSONAL)a.add(f,a.button(s("locate"),()->location(country,region,city),false),12);
   AlertDialog d=new AlertDialog.Builder(a).setTitle(s(mode==MainActivity.PERSONAL?"profile":"tax_region")).setView(scroll(f)).setNegativeButton(s("cancel"),null).setPositiveButton(s("save"),null).create();

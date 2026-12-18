@@ -1,4 +1,4 @@
-name: FinControl Android 0.6.0 pilot
+name: FinControl Android 0.6.0 pilot (storage safe)
 on:
   push:
     branches: [linencheck-android-mvp-20261218]

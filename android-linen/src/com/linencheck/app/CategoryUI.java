@@ -15,7 +15,7 @@ final class CategoryUI {
  List<String> allSubs(String group){return merged(CategoryData.children(mode,group),"sub:"+group);}
  List<String> groups(){List<String> out=allGroups();out.removeIf(k->hidden(null,k));if(out.isEmpty())out.add("Прочее");return out;}
  List<String> subs(String group){List<String> out=allSubs(group);out.removeIf(k->hidden(group,k));return out;}
- String id(String parent,String key){return (parent==null?"@":parent)+String.valueOf((char)31)+key;}
+ String id(String parent,String key){String par=parent==null?"":parent;return par.length()+":"+par+key;}
  boolean hidden(String parent,String key){return prefs().getBoolean("hide:"+id(parent,key),false);}
  String label(String key){return label(null,key);}
  String label(String parent,String key){return prefs().getString("alias:"+id(parent,key),key.startsWith(CategoryData.CUSTOM)?CategoryData.rawName(key):a.tr(key));}

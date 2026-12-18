@@ -26,7 +26,7 @@ final class CategoryData {
  };
  static String[][] rows(int mode){return mode==1?PERSONAL:BUSINESS;}
  static String rawName(String s){return s.startsWith(CUSTOM)?s.substring(CUSTOM.length()):s;}
- static String custom(String s){String n=s.trim();if(n.isEmpty()||n.length()>60||n.indexOf('\n')>=0||n.indexOf('\r')>=0)throw new IllegalArgumentException();return CUSTOM+n;}
+ static String custom(String s){String n=s.trim();if(n.isEmpty()||n.length()>60||n.chars().anyMatch(Character::isISOControl))throw new IllegalArgumentException();return CUSTOM+n;}
  static List<String> groups(int mode){List<String> out=new ArrayList<>();for(String[] r:rows(mode))out.add(r[0]);return out;}
  static List<String> children(int mode,String group){List<String> out=new ArrayList<>();for(String[] r:rows(mode))if(r[0].equals(group))for(int j=2;j<r.length;j++)out.add(r[j].split(":",2)[0]);return out;}
  static String icon(int mode,String key){for(String[] r:rows(mode)){if(r[0].equals(key))return r[1];for(int i=2;i<r.length;i++){String[] s=r[i].split(":",2);if(s[0].equals(key))return s[1];}}return "📌";}
