@@ -2,7 +2,7 @@ name: FinControl 0.8.1 isolated Qwen audit
 on:
   push:
     branches: [linencheck-android-mvp-20261218]
-    paths: ['.github/workflows/fincontrol-qwen-audit.yml']
+    paths: ['.github/workflows/fincontrol-qwen-audit.yml', 'android-linen/audit/qwen_review.py']
 permissions:
   contents: read
 concurrency:
