@@ -1,0 +1,22 @@
+name: LinenCheck Android pilot
+on:
+  push:
+    branches: [linencheck-android-mvp-20261218]
+    paths: ['.github/workflows/linencheck-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native APK and run audit tests
+        run: bash android-linen/build.sh
+      - name: Archive tested APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinenCheck-Android-pilot
+          path: android-linen/dist/
+          retention-days: 7
+          if-no-files-found: error
