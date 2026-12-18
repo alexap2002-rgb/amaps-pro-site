@@ -1,0 +1,63 @@
+name: Разовый независимый анализ идей
+on:
+  push:
+    branches: [qwen-ideas-20261218]
+    paths: ['.github/workflows/qwen-ideas-20261218.yml']
+permissions: {}
+concurrency:
+  group: qwen-ideas-20261218
+  cancel-in-progress: false
+jobs:
+  ideas:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Один запрос Qwen в пределах существующего бюджета
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os, urllib.request, urllib.error
+          from decimal import Decimal
+          model = 'qwen/qwen3.8-flash'
+          key = os.environ.get('OPENROUTER_API_KEY', '')
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(NoRedirect())
+          def request(path, payload=None):
+              req = urllib.request.Request('https://openrouter.ai/api/v1/' + path,
+                  data=None if payload is None else json.dumps(payload, ensure_ascii=False).encode(),
+                  headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'},
+                  method='GET' if payload is None else 'POST')
+              with opener.open(req, timeout=40) as res:
+                  return json.loads(res.read(4000000))
+          try:
+              if dt.datetime.now(dt.timezone.utc).date() >= dt.date(2026,12,21):
+                  raise ValueError('Истёк пилот')
+              if not key.startswith('sk-or-v1-') or any(c.isspace() for c in key):
+                  raise ValueError('Нет доступного ключа')
+              meta = request('key')['data']
+              cap, left, spent = (Decimal(str(meta[k])) for k in ('limit','limit_remaining','usage_monthly'))
+              if not (0 < cap <= 1 and Decimal('0.01') <= left <= cap and 0 <= spent <= Decimal('0.99') and meta.get('limit_reset') in (None,'monthly') and meta.get('is_free_tier') is False):
+                  raise ValueError('Бюджет не подтверждён')
+              price = next(m['pricing'] for m in request('models')['data'] if m['id'] == model)
+              if not (0 <= Decimal(str(price['prompt'])) <= Decimal('0.00000015') and 0 <= Decimal(str(price['completion'])) <= Decimal('0.00000047') and all(Decimal(str(price.get(k,0))) == 0 for k in ('request','internal_reasoning'))):
+                  raise ValueError('Тариф изменился')
+              prompt = 'Ты независимый критический бизнес-аналитик. Придумай пять принципиально разных способов получить первый доход за 7–14 дней с нулевыми стартовыми вложениями, используя доступные языковые модели, поиск по открытым источникам, документы и таблицы. Есть общие навыки B2B, гостиничного управления и подготовки деловых материалов. Исключи обычный мониторинг тендеров, аудиты гостиничных тарифов, поиск клиентских баз, типовой фриланс, блогинг, ставки и перепродажу с закупкой. Для каждой идеи дай конкретного покупателя, оплачиваемый результат, как найти реальный спрос бесплатно, тестовый чек, время выполнения, границы автоматизации и главный риск. Не выдумывай клиентов, источники, подтверждённые цены или продажи. Выбери две идеи с наибольшим шансом первой оплаты и алгоритм проверки за 48 часов. Ответ по-русски, кратко. Все цены и спрос обозначай гипотезами.'
+              result = request('chat/completions', {'model':model,'messages':[{'role':'user','content':prompt}], 'max_tokens':1400,'temperature':0.5,'reasoning':{'enabled':False},'provider':{'allow_fallbacks':False,'max_price':{'prompt':0.15,'completion':0.47}},'usage':{'include':True}})
+              cost = Decimal(str(result['usage']['cost']))
+              if not (0 <= cost <= Decimal('0.005')) or str(result.get('model','')).split(':')[0] != model:
+                  raise ValueError('Не прошла проверка стоимости или модели')
+              answer = result['choices'][0]['message']['content']
+              if not isinstance(answer,str) or not answer.strip():
+                  raise ValueError('Пустой ответ')
+              print('QWEN_IDEAS_RESULT ' + json.dumps({'model':model,'cost_USD':str(cost),'answer':answer},ensure_ascii=False), flush=True)
+          except urllib.error.HTTPError as e:
+              print('QWEN_IDEAS_ERROR HTTP ' + str(e.code))
+              raise SystemExit(1)
+          except (ValueError,TypeError,KeyError,StopIteration,OSError,ArithmeticError):
+              print('QWEN_IDEAS_ERROR Не подтверждены условия или ответ')
+              raise SystemExit(1)
+          PY
