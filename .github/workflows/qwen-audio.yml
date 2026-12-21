@@ -55,7 +55,7 @@ jobs:
           for m in call("/models").get("data",[]):
               mid=m.get("id","")
               a=m.get("architecture",{})
-              if not mid.startswith("qwen/") or (m.get("context_length") or 0)<upper+max_tokens or "text" not in a.get("output_modalities",["text"]): continue
+              if not mid.startswith("qwen/") or mid.endswith(":tee") or (m.get("context_length") or 0)<upper+max_tokens or "text" not in a.get("output_modalities",["text"]): continue
               try:
                   p=Decimal(str(m["pricing"]["prompt"]))
                   c=Decimal(str(m["pricing"]["completion"]))
@@ -64,8 +64,8 @@ jobs:
                   if p<0 or c<0 or r!=0 or p>max_input/1000000 or c>max_output/1000000: continue
               except Exception: continue
               models.append((p+c,mid!="qwen/qwen4-35b-a3b:tee",mid))
-          if not models: sys.exit("No Qwen within approved price caps")
-          models.sort(key=lambda t:(t[1],t[0],t[2]))
+          if not models: sys.exit("No standard non-TEE Qwen within approved price caps")
+          models.sort(key=lambda t:(t[0],t[2]))
           model=models[0][2]
           print("SELECTED_QWEN="+model)
           result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0.2,"provider":{"allow_fallbacks":False,"require_parameters":True,"max_price":{"prompt":float(max_input),"completion":float(max_output),"request":0},"data_collection":"deny","ignore":["openrouter"]}})
