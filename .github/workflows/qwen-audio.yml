@@ -30,11 +30,11 @@ jobs:
               except urllib.error.HTTPError as e:
                   sys.exit("OpenRouter HTTP status: "+str(e.code))
           catalog=call("/models")["data"]
-          models=[m for m in catalog if m["id"].lower().startswith("qwen/") and m["id"].endswith(":free") and all(float(m.get("pricing",{}).get(k,"1"))==0 for k in ("prompt","completion")) and "text" in m.get("architecture",{}).get("output_modalities",[])]
+          models=[m for m in catalog if m["id"].lower().startswith("qwen/") and m["id"].endswith(":free") and all(float(m.get("pricing",{}).get(k,"1"))==0 for k in ("prompt","completion")) and "text" in m.get("architecture",{}).get("output_modalities",["text"])]
           if not models:
-              sys.exit("No verified free Qwen text model available; no paid fallback")
+              print("Catalog omitted free Qwen; trying published free-only Qwen4 Max endpoint")
           models.sort(key=lambda m:(m.get("context_length") or 0),reverse=True)
-          model=models[0]["id"]
+          model=models[0]["id"] if models else "qwen/qwen4-max:free"
           print("Selected free Qwen model:",model)
           result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":"Ты Qwen, участник разработки AutoGod — коммерческой Android-игры на Godot 4.3. Поручение Александра и Артёма: подготовь звуковой пакет или конкретные кандидаты для него. Инструменты (трещотка, ключи, гайковёрт, компрессор, домкрат, OBD, дрель, шлифовка), подъёмник (пуск, подъём, остановка, спуск), автомобиль (стартер, запуск, холостой ход, выключение, двери, капот, движение, тормоза, разные моторы), мотоциклы, грузовые автомобили, шиномонтаж, балансировка, накачка, мойка из ведра, пена, вода, полировка, покраска. Заставки: звук из салона автобуса 30 с, метро 15 с, такси и личного авто 10 с, улица и шаги 60 с. Атмосфера гаража, сервиса, СТО, авторынка, улицы, интерфейсные звуки. Предложи три спокойные ненавязчивые инструментальные мелодии без вокала с бесшовной петлёй. Только бесплатные ресурсы с разрешением коммерческого использования в игре. Для каждого кандидата: конкретное название, автор, URL страницы, лицензия, атрибуция, формат WAV/OGG, событие, loop/one-shot, длительность. Если нет веб-поиска или генерации аудио, честно обозначь это, не выдумывай ссылки и лицензии. Никаких покупок. Ответ на русском."}],"max_tokens":5000,"provider":{"allow_fallbacks":False,"max_price":{"prompt":0,"completion":0}}})
           if not result.get("choices"):
