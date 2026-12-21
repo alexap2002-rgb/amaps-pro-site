@@ -1,0 +1,55 @@
+name: AutoGod Qwen audio via OpenRouter
+on:
+  workflow_dispatch:
+  push:
+    branches: [autogod-qwen-audio-isolated-20261221]
+    paths:
+      - '.github/workflows/qwen-audio.yml'
+permissions:
+  contents: read
+jobs:
+  qwen-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request free Qwen audio recommendations
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error, sys
+          key=os.environ.get("OPENROUTER_API_KEY","")
+          if not key:
+              sys.exit("OPENROUTER_API_KEY is unavailable in this run")
+          base="https://openrouter.ai/api/v1"
+          def call(path, data=None):
+              req=urllib.request.Request(base+path, data=None if data is None else json.dumps(data).encode(), headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=100) as res:
+                      return json.load(res)
+              except urllib.error.HTTPError as e:
+                  sys.exit("OpenRouter HTTP status: "+str(e.code))
+          catalog=call("/models")["data"]
+          models=[m for m in catalog if m["id"].lower().startswith("qwen/") and m["id"].endswith(":free") and all(float(m.get("pricing",{}).get(k,"1"))==0 for k in ("prompt","completion")) and "text" in m.get("architecture",{}).get("output_modalities",[])]
+          if not models:
+              sys.exit("No verified free Qwen text model available; no paid fallback")
+          models.sort(key=lambda m:(m.get("context_length") or 0),reverse=True)
+          model=models[0]["id"]
+          print("Selected free Qwen model:",model)
+          result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":"Ты Qwen, участник разработки AutoGod — коммерческой Android-игры на Godot 4.3. Поручение Александра и Артёма: подготовь звуковой пакет или конкретные кандидаты для него. Инструменты (трещотка, ключи, гайковёрт, компрессор, домкрат, OBD, дрель, шлифовка), подъёмник (пуск, подъём, остановка, спуск), автомобиль (стартер, запуск, холостой ход, выключение, двери, капот, движение, тормоза, разные моторы), мотоциклы, грузовые автомобили, шиномонтаж, балансировка, накачка, мойка из ведра, пена, вода, полировка, покраска. Заставки: звук из салона автобуса 30 с, метро 15 с, такси и личного авто 10 с, улица и шаги 60 с. Атмосфера гаража, сервиса, СТО, авторынка, улицы, интерфейсные звуки. Предложи три спокойные ненавязчивые инструментальные мелодии без вокала с бесшовной петлёй. Только бесплатные ресурсы с разрешением коммерческого использования в игре. Для каждого кандидата: конкретное название, автор, URL страницы, лицензия, атрибуция, формат WAV/OGG, событие, loop/one-shot, длительность. Если нет веб-поиска или генерации аудио, честно обозначь это, не выдумывай ссылки и лицензии. Никаких покупок. Ответ на русском."}],"max_tokens":5000,"provider":{"allow_fallbacks":False,"max_price":{"prompt":0,"completion":0}}})
+          if not result.get("choices"):
+              sys.exit("No completion returned")
+          answer=result["choices"][0]["message"].get("content")
+          if not answer:
+              sys.exit("Empty completion")
+          os.makedirs("qwen-output",exist_ok=True)
+          with open("qwen-output/audio-recommendations.md","w",encoding="utf-8") as f:
+              f.write("# Qwen audio task\n\nModel: "+str(result.get("model",model))+"\n\n"+answer+"\n")
+          print("Received Qwen response; artifact prepared")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoGod-Qwen-audio-response
+          path: qwen-output/audio-recommendations.md
+          if-no-files-found: error
+          retention-days: 7
