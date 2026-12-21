@@ -10,46 +10,76 @@ permissions:
 jobs:
   qwen-audio:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     steps:
-      - name: Request free Qwen audio recommendations
+      - name: Request bounded Qwen audio recommendations
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.request, urllib.error, sys
-          key=os.environ.get("OPENROUTER_API_KEY","")
-          if not key:
-              sys.exit("OPENROUTER_API_KEY is unavailable in this run")
+          from decimal import Decimal
+          key=os.environ.get("OPENROUTER_API_KEY","").strip()
+          if not key: sys.exit("OPENROUTER_API_KEY unavailable")
           base="https://openrouter.ai/api/v1"
           def call(path, data=None):
-              req=urllib.request.Request(base+path, data=None if data is None else json.dumps(data).encode(), headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
+              req=urllib.request.Request(base+path,data=None if data is None else json.dumps(data).encode(),headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})
               try:
-                  with urllib.request.urlopen(req,timeout=100) as res:
+                  with urllib.request.urlopen(req,timeout=180 if data else 30) as res:
                       return json.load(res)
               except urllib.error.HTTPError as e:
-                  sys.exit("OpenRouter HTTP status: "+str(e.code))
-          catalog=call("/models")["data"]
-          models=[m for m in catalog if m["id"].lower().startswith("qwen/") and all(float(m.get("pricing",{}).get(k,"1"))==0 for k in ("prompt","completion")) and float(m.get("pricing",{}).get("request","0"))==0 and "text" in m.get("architecture",{}).get("output_modalities",["text"])]
-          if not models:
-              sys.exit("No zero-priced Qwen model in live API catalog; no paid fallback")
-          models.sort(key=lambda m:(m.get("context_length") or 0),reverse=True)
-          model=models[0]["id"]
-          print("Selected free Qwen model:",model)
-          result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":"Ты Qwen, участник разработки AutoGod — коммерческой Android-игры на Godot 4.3. Поручение Александра и Артёма: подготовь звуковой пакет или конкретные кандидаты для него. Инструменты (трещотка, ключи, гайковёрт, компрессор, домкрат, OBD, дрель, шлифовка), подъёмник (пуск, подъём, остановка, спуск), автомобиль (стартер, запуск, холостой ход, выключение, двери, капот, движение, тормоза, разные моторы), мотоциклы, грузовые автомобили, шиномонтаж, балансировка, накачка, мойка из ведра, пена, вода, полировка, покраска. Заставки: звук из салона автобуса 30 с, метро 15 с, такси и личного авто 10 с, улица и шаги 60 с. Атмосфера гаража, сервиса, СТО, авторынка, улицы, интерфейсные звуки. Предложи три спокойные ненавязчивые инструментальные мелодии без вокала с бесшовной петлёй. Только бесплатные ресурсы с разрешением коммерческого использования в игре. Для каждого кандидата: конкретное название, автор, URL страницы, лицензия, атрибуция, формат WAV/OGG, событие, loop/one-shot, длительность. Если нет веб-поиска или генерации аудио, честно обозначь это, не выдумывай ссылки и лицензии. Никаких покупок. Ответ на русском."}],"max_tokens":5000,"provider":{"allow_fallbacks":False,"max_price":{"prompt":0,"completion":0,"request":0}}})
-          if not result.get("choices"):
-              sys.exit("No completion returned")
-          answer=result["choices"][0]["message"].get("content")
-          if not answer:
-              sys.exit("Empty completion")
+                  sys.exit("OpenRouter HTTP "+str(e.code)+" at "+path)
+          prompt="Ты Qwen, участник разработки AutoGod — коммерческой Android-игры на Godot 4.3. Поручение Александра и Артёма: подготовь звуковой пакет или конкретные кандидаты для него. Инструменты (трещотка, ключи, гайковёрт, компрессор, домкрат, OBD, дрель, шлифовка), подъёмник (пуск, подъём, остановка, спуск), автомобиль (стартер, запуск, холостой ход, выключение, двери, капот, движение, тормоза, разные моторы), мотоциклы, грузовые автомобили, шиномонтаж, балансировка, накачка, мойка из ведра, пена, вода, полировка, покраска. Заставки: звук из салона автобуса 30 с, метро 15 с, такси и личного авто 10 с, улица и шаги 60 с. Атмосфера гаража, сервиса, СТО, авторынка, улицы, интерфейсные звуки. Предложи три спокойные ненавязчивые инструментальные мелодии без вокала с бесшовной петлёй. Только бесплатные ресурсы с разрешением коммерческого использования в игре. Для каждого кандидата: конкретное название, автор, URL страницы, лицензия, атрибуция, формат WAV/OGG, событие, loop/one-shot, длительность. Если нет веб-поиска или генерации аудио, честно обозначь это, не выдумывай ссылки и лицензии. Никаких покупок. Ответ на русском."
+          info=call("/key").get("data",{})
+          try:
+              usage=Decimal(str(info["usage_monthly"]))+Decimal(str(info.get("byok_usage_monthly",0)))
+              if not usage.is_finite() or usage<0: raise ValueError()
+              remaining=info.get("limit_remaining")
+          except Exception:
+              sys.exit("Cannot establish month-to-date key usage")
+          cap=Decimal("2.50")
+          max_input=Decimal("0.50")
+          max_output=Decimal("1.50")
+          max_tokens=8000
+          upper=len(prompt.encode("utf-8"))+2048
+          estimate=(Decimal(upper)*max_input+Decimal(max_tokens)*max_output)/Decimal(1000000)
+          print("BUDGET_MONTH_TO_DATE_USD="+str(usage))
+          print("BUDGET_REQUEST_MAX_USD="+str(estimate))
+          if usage+estimate+Decimal("0.05")>cap or (remaining is not None and Decimal(str(remaining))<estimate):
+              sys.exit("Shared monthly cap or remaining limit would be exceeded")
+          models=[]
+          for m in call("/models").get("data",[]):
+              mid=m.get("id","")
+              a=m.get("architecture",{})
+              if not mid.startswith("qwen/") or (m.get("context_length") or 0)<upper+max_tokens or "text" not in a.get("output_modalities",["text"]): continue
+              try:
+                  p=Decimal(str(m["pricing"]["prompt"]))
+                  c=Decimal(str(m["pricing"]["completion"]))
+                  r=Decimal(str(m["pricing"].get("request","0")))
+                  if not (p.is_finite() and c.is_finite() and r.is_finite()): continue
+                  if p<0 or c<0 or r!=0 or p>max_input/1000000 or c>max_output/1000000: continue
+              except Exception: continue
+              models.append((p+c,mid!="qwen/qwen4-35b-a3b:tee",mid))
+          if not models: sys.exit("No Qwen within approved price caps")
+          models.sort(key=lambda t:(t[1],t[0],t[2]))
+          model=models[0][2]
+          print("SELECTED_QWEN="+model)
+          result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0.2,"provider":{"allow_fallbacks":False,"require_parameters":True,"max_price":{"prompt":float(max_input),"completion":float(max_output),"request":0},"data_collection":"deny"}})
+          actual=result.get("model","")
+          answer=(result.get("choices") or [{}])[0].get("message",{}).get("content")
+          if not actual.startswith("qwen/") or not isinstance(answer,str) or not answer.strip(): sys.exit("No verified Qwen text response")
           os.makedirs("qwen-output",exist_ok=True)
           with open("qwen-output/audio-recommendations.md","w",encoding="utf-8") as f:
-              f.write("# Qwen audio task\n\nModel: "+str(result.get("model",model))+"\n\n"+answer+"\n")
-          print("Received Qwen response; artifact prepared")
+              f.write("# Qwen audio task\n\nModel: "+actual+"\n\n"+answer+"\n")
+          meta={"model":actual,"id":result.get("id"),"usage":result.get("usage",{}),"before_month_usd":str(usage),"request_estimate_usd":str(estimate),"monthly_cap_usd":str(cap)}
+          with open("qwen-output/request-meta.json","w",encoding="utf-8") as f: json.dump(meta,f,ensure_ascii=False,indent=2)
+          print("QWEN_META_JSON="+json.dumps(meta,ensure_ascii=False))
+          print("QWEN_RESPONSE_JSON="+json.dumps(answer,ensure_ascii=False))
+          print("QWEN_AUDIO_RESPONSE_RECEIVED")
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: AutoGod-Qwen-audio-response
-          path: qwen-output/audio-recommendations.md
+          path: qwen-output/
           if-no-files-found: error
           retention-days: 7
