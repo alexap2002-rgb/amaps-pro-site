@@ -28,7 +28,11 @@ jobs:
                   with urllib.request.urlopen(req,timeout=180 if data else 30) as res:
                       return json.load(res)
               except urllib.error.HTTPError as e:
-                  sys.exit("OpenRouter HTTP "+str(e.code)+" at "+path)
+                  try:
+                      error=json.load(e).get("error",{})
+                      msg=str(error.get("message",""))[:500].replace(key,"[REDACTED]")
+                  except Exception: msg="unavailable"
+                  sys.exit("OpenRouter HTTP "+str(e.code)+" at "+path+" : "+msg)
           prompt="Ты Qwen, участник разработки AutoGod — коммерческой Android-игры на Godot 4.3. Поручение Александра и Артёма: подготовь звуковой пакет или конкретные кандидаты для него. Инструменты (трещотка, ключи, гайковёрт, компрессор, домкрат, OBD, дрель, шлифовка), подъёмник (пуск, подъём, остановка, спуск), автомобиль (стартер, запуск, холостой ход, выключение, двери, капот, движение, тормоза, разные моторы), мотоциклы, грузовые автомобили, шиномонтаж, балансировка, накачка, мойка из ведра, пена, вода, полировка, покраска. Заставки: звук из салона автобуса 30 с, метро 15 с, такси и личного авто 10 с, улица и шаги 60 с. Атмосфера гаража, сервиса, СТО, авторынка, улицы, интерфейсные звуки. Предложи три спокойные ненавязчивые инструментальные мелодии без вокала с бесшовной петлёй. Только бесплатные ресурсы с разрешением коммерческого использования в игре. Для каждого кандидата: конкретное название, автор, URL страницы, лицензия, атрибуция, формат WAV/OGG, событие, loop/one-shot, длительность. Если нет веб-поиска или генерации аудио, честно обозначь это, не выдумывай ссылки и лицензии. Никаких покупок. Ответ на русском."
           info=call("/key").get("data",{})
           try:
@@ -64,7 +68,7 @@ jobs:
           models.sort(key=lambda t:(t[1],t[0],t[2]))
           model=models[0][2]
           print("SELECTED_QWEN="+model)
-          result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0.2,"provider":{"allow_fallbacks":False,"require_parameters":True,"max_price":{"prompt":float(max_input),"completion":float(max_output),"request":0},"data_collection":"deny"}})
+          result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0.2,"provider":{"allow_fallbacks":False,"require_parameters":True,"max_price":{"prompt":float(max_input),"completion":float(max_output),"request":0},"data_collection":"deny","ignore":["openrouter"]}})
           actual=result.get("model","")
           answer=(result.get("choices") or [{}])[0].get("message",{}).get("content")
           if not actual.startswith("qwen/") or not isinstance(answer,str) or not answer.strip(): sys.exit("No verified Qwen text response")
