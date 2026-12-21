@@ -34,6 +34,7 @@ jobs:
                   except Exception: msg="unavailable"
                   sys.exit("OpenRouter HTTP "+str(e.code)+" at "+path+" : "+msg)
           prompt="Ты Qwen, участник разработки AutoGod — коммерческой Android-игры на Godot 4.3. Поручение Александра и Артёма: подготовь звуковой пакет или конкретные кандидаты для него. Инструменты (трещотка, ключи, гайковёрт, компрессор, домкрат, OBD, дрель, шлифовка), подъёмник (пуск, подъём, остановка, спуск), автомобиль (стартер, запуск, холостой ход, выключение, двери, капот, движение, тормоза, разные моторы), мотоциклы, грузовые автомобили, шиномонтаж, балансировка, накачка, мойка из ведра, пена, вода, полировка, покраска. Заставки: звук из салона автобуса 30 с, метро 15 с, такси и личного авто 10 с, улица и шаги 60 с. Атмосфера гаража, сервиса, СТО, авторынка, улицы, интерфейсные звуки. Предложи три спокойные ненавязчивые инструментальные мелодии без вокала с бесшовной петлёй. Только бесплатные ресурсы с разрешением коммерческого использования в игре. Для каждого кандидата: конкретное название, автор, URL страницы, лицензия, атрибуция, формат WAV/OGG, событие, loop/one-shot, длительность. Если нет веб-поиска или генерации аудио, честно обозначь это, не выдумывай ссылки и лицензии. Никаких покупок. Ответ на русском."
+          prompt += "\nВерни именно видимый текстовый ответ, не только размышления. Не более 1000 слов; если нет браузера, дай честные проверяемые названия библиотек и конкретные поисковые запросы. Не трать токены на длинное рассуждение."
           info=call("/key").get("data",{})
           try:
               usage=Decimal(str(info["usage_monthly"]))+Decimal(str(info.get("byok_usage_monthly",0)))
@@ -44,7 +45,7 @@ jobs:
           cap=Decimal("2.50")
           max_input=Decimal("0.50")
           max_output=Decimal("1.50")
-          max_tokens=8000
+          max_tokens=12000
           upper=len(prompt.encode("utf-8"))+2048
           estimate=(Decimal(upper)*max_input+Decimal(max_tokens)*max_output)/Decimal(1000000)
           print("BUDGET_MONTH_TO_DATE_USD="+str(usage))
@@ -65,13 +66,16 @@ jobs:
               except Exception: continue
               models.append((p+c,mid!="qwen/qwen4-35b-a3b:tee",mid))
           if not models: sys.exit("No standard non-TEE Qwen within approved price caps")
-          models.sort(key=lambda t:(t[0],t[2]))
+          models.sort(key=lambda t:("instruct" not in t[2], "flash" in t[2],t[0],t[2]))
           model=models[0][2]
           print("SELECTED_QWEN="+model)
           result=call("/chat/completions",{"model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":max_tokens,"temperature":0.2,"provider":{"allow_fallbacks":False,"require_parameters":True,"max_price":{"prompt":float(max_input),"completion":float(max_output),"request":0},"data_collection":"deny","ignore":["openrouter"]}})
           actual=result.get("model","")
           answer=(result.get("choices") or [{}])[0].get("message",{}).get("content")
-          if not actual.startswith("qwen/") or not isinstance(answer,str) or not answer.strip(): sys.exit("No verified Qwen text response")
+          if not actual.startswith("qwen/") or not isinstance(answer,str) or not answer.strip():
+              choice=(result.get("choices") or [{}])[0]
+              print("QWEN_DIAGNOSTIC="+json.dumps({"model":actual,"id":result.get("id"),"finish_reason":choice.get("finish_reason"),"usage":result.get("usage",{}),"content_type":type(answer).__name__,"content_chars":len(answer) if isinstance(answer,str) else 0,"error_code":(result.get("error") or {}).get("code")}))
+              sys.exit("No verified Qwen text response")
           os.makedirs("qwen-output",exist_ok=True)
           with open("qwen-output/audio-recommendations.md","w",encoding="utf-8") as f:
               f.write("# Qwen audio task\n\nModel: "+actual+"\n\n"+answer+"\n")
