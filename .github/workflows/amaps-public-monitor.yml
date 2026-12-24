@@ -1,16 +1,14 @@
 name: AMAPS public demand monitor
 on:
   schedule:
-    # Three independent attempts per hour. GitHub schedule is best-effort.
-    - cron: '9,29,49 * * * *'
+    # 08:17–16:17 Moscow; one direct scan per hour, no overnight noise.
+    - cron: '17 5-13 * * *'
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - '.github/workflows/amaps-public-monitor.yml'
-      - 'automation/amaps_public_monitor.py'
-      - 'automation/test_amaps_public_monitor.py'
-      - 'automation/amaps_qwen_review.py'
+      - 'automation/amaps_direct_monitor.py'
 permissions:
   contents: read
 concurrency:
@@ -24,99 +22,40 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Compute UTC hourly slot
-        id: slot
-        run: echo "hour=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
-      - name: Restore successful hourly execution marker
-        if: github.event_name == 'schedule'
-        id: hourcache
+      - name: Restore direct-source history
         uses: actions/cache/restore@v4
         with:
-          path: automation/hour-marker.txt
-          key: amaps-public-hour-${{ steps.slot.outputs.hour }}
-      - name: Restore public-URL deduplication cache
-        if: steps.hourcache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: automation/state.json
-          key: amaps-public-${{ github.run_id }}
-          restore-keys: amaps-public-
-      - name: Test filters before scanning
-        if: steps.hourcache.outputs.cache-hit != 'true'
+          path: automation/direct-state.json
+          key: amaps-direct-v1-${{ github.run_id }}
+          restore-keys: amaps-direct-v1-
+      - name: Test direct search and independent audit guard without requests
         run: |
-          PYTHONOPTIMIZE=0 python3 -B automation/amaps_public_monitor.py --self-test
-          python3 -B -m unittest discover -s automation -p test_amaps_public_monitor.py -v
-      - name: Check public RFQs without auth or mail
-        if: steps.hourcache.outputs.cache-hit != 'true'
-        run: python3 automation/amaps_public_monitor.py
-      - name: Проверка модуля Qwen без запросов
-        if: always() && steps.hourcache.outputs.cache-hit != 'true'
-        id: qwen-test
-        continue-on-error: true
-        run: python3 -B automation/amaps_qwen_review.py --self-test
-      - name: Определение дня семидневного испытания
-        if: always() && steps.qwen-test.outcome == 'success'
-        id: qwen-day
-        run: |
-          day=$(date -u +%Y-%m-%d)
-          echo "day=$day" >> "$GITHUB_OUTPUT"
-          if [[ "$day" < "2026-12-21" ]]; then echo "active=true" >> "$GITHUB_OUTPUT"; fi
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
-            echo "scope=scheduled-$day" >> "$GITHUB_OUTPUT"
-          else
-            echo "scope=technical-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Проверка лимита аудита Qwen
-        if: always() && steps.qwen-day.outputs.active == 'true' && hashFiles('automation/report.json') != ''
-        id: qwen-cache
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: automation/qwen-day-marker.txt
-          key: amaps-qwen-audit-v2-${{ steps.qwen-day.outputs.scope }}
-      - name: Резервирование аудита текущей редакции или дня
-        if: always() && steps.qwen-cache.outcome == 'success' && steps.qwen-cache.outputs.cache-hit != 'true'
-        id: qwen-reserve
-        run: echo "Одна попытка ${{ github.run_id }}" > automation/qwen-day-marker.txt
-      - name: Сохранение ограничения до запроса
-        if: always() && steps.qwen-reserve.outcome == 'success'
-        id: qwen-save
-        continue-on-error: true
+          python3 -B automation/amaps_direct_monitor.py --self-test
+          python3 -B automation/amaps_qwen_review.py --self-test
+      - name: Read official buyer websites only
+        run: python3 -B automation/amaps_direct_monitor.py
+      - name: Save independent direct-source history
+        if: always() && hashFiles('automation/direct-state.json') != ''
         uses: actions/cache/save@v4
         with:
-          path: automation/qwen-day-marker.txt
-          key: amaps-qwen-audit-v2-${{ steps.qwen-day.outputs.scope }}
-      - name: Независимая проверка Qwen без передачи данных сделок
-        if: always() && steps.qwen-save.outcome == 'success'
-        continue-on-error: true
-        env:
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: python3 -B automation/amaps_qwen_review.py
-      - name: Save public-URL deduplication cache
-        if: always() && steps.hourcache.outputs.cache-hit != 'true' && hashFiles('automation/state.json') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: automation/state.json
-          key: amaps-public-${{ github.run_id }}
-      - name: Mark this UTC hour as successfully checked
-        if: github.event_name == 'schedule' && steps.hourcache.outputs.cache-hit != 'true'
-        run: echo "${{ github.run_id }} checked UTC hour ${{ steps.slot.outputs.hour }}" > automation/hour-marker.txt
-      - name: Save UTC-hour marker
-        if: github.event_name == 'schedule' && steps.hourcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: automation/hour-marker.txt
-          key: amaps-public-hour-${{ steps.slot.outputs.hour }}
-      - name: Save scan report for review
-        if: always() && steps.hourcache.outputs.cache-hit != 'true'
+          path: automation/direct-state.json
+          key: amaps-direct-v1-${{ github.run_id }}
+      - name: Publish limited public-source audit
+        if: always() && hashFiles('automation/direct-report.json') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: amaps-public-monitor
-          path: |
-            automation/report.json
-            automation/qwen-review.json
-          if-no-files-found: warn
+          name: amaps-direct-monitor
+          path: automation/direct-report.json
+          if-no-files-found: error
           retention-days: 7
-      - name: Summary of deduplicated hourly attempt
-        if: steps.hourcache.outputs.cache-hit == 'true'
-        run: echo "Already checked this UTC hour; no duplicate scan." >> "$GITHUB_STEP_SUMMARY"
+      - name: Distinguish execution from coverage
+        if: always() && hashFiles('automation/direct-report.json') != ''
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r=json.load(open("automation/direct-report.json"))
+          print("## АМАПС: прямой мониторинг")
+          print(r["status"])
+          print("Источники с чтением:",r["sources_read"],"из",r["configured_sources"])
+          print("Полное покрытие не подтверждено; коммерческий допуск отсутствует.")
+          PY
