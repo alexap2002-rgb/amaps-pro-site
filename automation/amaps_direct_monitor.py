@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only public buyer-site pilot. No mail, CRM, secrets or commercial admission."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
 import json
@@ -25,6 +26,96 @@ SOURCES = (
     ("econix", "https://econix.com/"),
     ("megalit", "https://www.megalit23.ru/"),
     ("labconcept", "https://labconcept.ru/about/"),
+    ("pilot-011", "https://www.notis.ru/"),  # НОТИС
+    ("pilot-012", "https://taurasfenix.com/oborudovanie/"),  # ТАУРАС-ФЕНИКС
+    ("pilot-013", "https://topmash.ru/"),  # 1 ТОПМАШ
+    ("pilot-014", "https://onitex.ru/"),  # Онитекс
+    ("pilot-015", "https://www.zavodprogress.ru/"),  # Завод Прогресс
+    ("pilot-016", "https://www.sayany.ru/"),  # Саяны
+    ("pilot-017", "https://www.streamlux.ru/"),  # Энергетика / StreamLux
+    ("pilot-018", "https://encont.ru/"),  # Эй-Си Электроникс
+    ("pilot-019", "https://tess21.ru/"),  # ТЕСС-Инжиниринг
+    ("pilot-020", "https://ooo-panter.ru/"),  # Пантер
+    ("pilot-021", "https://eckonom.ru/"),  # ЭКО НОМ
+    ("pilot-022", "https://www.liston.ru/production/"),  # Листон
+    ("pilot-023", "https://laboff.ru/"),  # Лабораторные технологии
+    ("pilot-024", "https://ecros.ru/"),  # Экрос
+    ("pilot-025", "https://tsvet.com/"),  # ЦветХром
+    ("pilot-026", "https://tagler.ru/"),  # Таглер
+    ("pilot-027", "https://www.polair.com/about/"),  # Polair
+    ("pilot-028", "https://nsk-oem.ru/"),  # НСК
+    ("pilot-029", "https://megaholod.ru/"),  # Мегахолод
+    ("pilot-030", "https://coldman.ru/"),  # COLDMAN
+    ("pilot-031", "https://www.asv-holod.ru/"),  # АСВ-Холод
+    ("pilot-032", "https://askholod.ru/"),  # АСК-Холод
+    ("pilot-033", "https://www.rsholod.ru/o-kompanii/"),  # Росспецхолод
+    ("pilot-034", "https://viya.ru/o-kompanii"),  # ВИЯ
+    ("pilot-035", "https://lp.metagrup.ru/oborudovaniya-dlya-rozliva"),  # Метагрупп
+    ("pilot-036", "https://proxio-tech.ru/"),  # Проксио Технологии
+    ("pilot-037", "https://orelpm.ru/about"),  # Орелпищемаш
+    ("pilot-038", "https://unipump.ru/company/"),  # UNIPUMP
+    ("pilot-039", "https://srv.livnasos.ru/o_kompanii/informaciya_o_ao_livnynasos/"),  # Ливнынасос
+    ("pilot-040", "https://www.linas-pump.ru/company/production/"),  # Линас
+    ("pilot-041", "https://gkgidromash.ru/"),  # ГК Гидромаш
+    ("pilot-042", "https://www.metra.ru/"),  # МЕТРА
+    ("pilot-043", "https://www.uuvz.ru/ru/o-predpriyatii"),  # ЮУВЗ
+    ("pilot-044", "https://phystech.ru/"),  # ФизТех
+    ("pilot-045", "https://vesservice.com/"),  # Невские весы
+    ("pilot-046", "https://www.tenso-m.ru/o-kompanii/"),  # Тензо-М
+    ("pilot-047", "https://www.ustir.ru/o-zavode/proizvodstvo/"),  # Юстир
+    ("pilot-048", "https://tenzosila.ru/"),  # Тензосила
+    ("pilot-049", "https://alfaetalon.ru/production"),  # Альфа-Эталон
+    ("pilot-050", "https://armantechno.kz/"),  # Arman Techno
+    ("pilot-051", "https://vacuummatic.ru/"),  # Vacuummatic
+    ("pilot-052", "https://stomel.ru/"),  # Стомэл-К
+    ("pilot-053", "https://medtorgplus.ru/"),  # Медторг+
+    ("pilot-054", "https://geosoft-dent.ru/"),  # Геософт Дент
+    ("pilot-055", "https://romax.su/company"),  # Ромакс
+    ("pilot-056", "https://zavodevrotank.ru/about/"),  # ЕвроТанк
+    ("pilot-057", "https://milberg.ru/o-kompanii/"),  # Милберг
+    ("pilot-058", "https://www.plava.ru/about/"),  # Плава
+    ("pilot-059", "https://molmash-komplekt.ru/"),  # Молмаш Комплект
+    ("pilot-060", "https://tdnewtech.ru/page63470191.html"),  # TDNT Engineering
+    ("pilot-061", "https://molexpert.ru/"),  # Молэксперт
+    ("pilot-062", "https://emkostvologda.ru/"),  # Завод молочных машин
+    ("pilot-063", "https://dairymach.com/o-kompanii/"),  # Дэйримаш
+    ("pilot-064", "https://semz.ru/about/"),  # СЭМЗ
+    ("pilot-065", "https://shemz.ru/o-kompanii/"),  # Шебекинский машиностроительный завод
+    ("pilot-066", "https://nndivo.ru/"),  # ДИВО
+    ("pilot-067", "https://reno.ru/%D0%B8%D0%BD%D1%84%D0%BE%D1%80%D0%BC%D0%B0%D1%86%D0%B8%D1%8F-%D0%BE-%D0%BA%D0%BE%D0%BC%D0%BF%D0%B0%D0%BD%D0%B8%D0%B8/"),  # РИНО
+    ("pilot-068", "https://spec-hlebmash.ru/"),  # СпецХлебМаш
+    ("pilot-069", "https://vertro.ru/"),  # ВЕРТРО
+    ("pilot-070", "https://www.ventmash.net/company/"),  # Вентмаш
+    ("pilot-071", "https://ventiair.ru/"),  # VentiAir
+    ("pilot-072", "https://waer-air.com/company/about/"),  # WAER
+    ("pilot-073", "https://lada-flakt.ru/"),  # Лада-Флект
+    ("pilot-074", "https://svs-air.com/o-kompanii/"),  # ЮгВентКом
+    ("pilot-075", "https://www.hydra.ru/"),  # Гидра Фильтр
+    ("pilot-076", "https://forwatec.ru/company/"),  # ФОРВАТЕК
+    ("pilot-077", "https://asp-aqua.ru/"),  # АСП-АКВА
+    ("pilot-078", "https://prom-water.ru/manufacture/"),  # ПромВодОчистка
+    ("pilot-079", "https://ameaqua.ru/manufacture/"),  # АМЕ Аква
+    ("pilot-080", "https://belproming.by/"),  # БелПромИнжиниринг
+    ("pilot-081", "https://e-level.by/"),  # Элевел-системс
+    ("pilot-082", "https://www.vesy.kz/o-nas"),  # Мэлком полюс
+    ("pilot-083", "https://evotor.ru/about-us/production/"),  # Эвотор
+    ("pilot-084", "https://www.avtomaty.ru/"),  # Автоматы.ру
+    ("pilot-085", "https://www.alniko.ru/company/production/"),  # Alniko
+    ("pilot-086", "https://mertech.ru/"),  # MERTECH
+    ("pilot-087", "https://sushilka32b.ru/"),  # СКБ по сушилкам Брянсксельмаш
+    ("pilot-088", "https://agrouspeh.ru/"),  # АгроУспех
+    ("pilot-089", "https://separator31.ru/"),  # Центробежные сепараторы
+    ("pilot-090", "https://xn--80akevv.xn--p1ai/page/about-us.html"),  # Замер+
+    ("pilot-091", "https://vnimi.org/ob-institute"),  # ВНИМИ
+    ("pilot-092", "https://niisf.ru/podrazdeleniya/vodosnabzhenie-i-vodootvedenie/laboratoriya-tekhnologicheskaya-intensifikatsiya-obektov-vodosnabzheniya-i-kanalizatsii/"),  # НИИСФ РААСН
+    ("pilot-093", "https://niisantehniki.ru/testing_center"),  # НИИ сантехники
+    ("pilot-094", "https://www.nioi.vniimp.ru/institute/subdivisions/laboratoriya-sistema-mashin/"),  # ВНИИ мясной промышленности — лаборатория конструирования
+    ("pilot-095", "https://www.ic-bpm.ru/"),  # Биопищемаш
+    ("pilot-096", "https://kb-technology.ru/company/"),  # КБ Технология
+    ("pilot-097", "https://www.signal-pack.com/"),  # Сигнал-Пак
+    ("pilot-098", "https://www.vectorms.ru/"),  # Вектор-МС
+    ("pilot-099", "https://www.medstern.ru/oem_odm_razrabotka.html"),  # Медстерн
+    ("pilot-100", "https://okb-lab.ru/"),  # ОКБ Спектромарт
 )
 UA = "AMAPS-DirectDemandMonitor/1.0"
 PROC = re.compile(r"закуп|снабжен|поставщикам|тендер|коопераци|procurement|supplier|tender|zakup", re.I)
@@ -216,6 +307,11 @@ def write(path, obj):
     tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding="utf-8")
     tmp.replace(path)
 
+CORE = 10
+
+def selected_sources(hour):
+    return SOURCES[:CORE] + SOURCES[CORE + hour % 2::2]
+
 def run():
     try:
         prev=json.loads(STATE.read_text(encoding="utf-8"))
@@ -225,10 +321,21 @@ def run():
     except (OSError,ValueError):
         prev={}
     current=dict(prev)
-    fetcher=Fetcher()
-    sources=[check_source(key,url,fetcher.get,prev,current) for key,url in SOURCES]
+    now=dt.datetime.now(dt.timezone.utc)
+    selected=selected_sources(now.hour)
+    def worker(item):
+        key,url=item
+        local={}
+        report=check_source(key,url,Fetcher().get,prev,local)
+        return report,local
+    sources=[]
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        for report,local in pool.map(worker,selected):
+            sources.append(report)
+            current.update(local)
     successes=sum(bool(s["pages_read"]) for s in sources)
     report={"schema":"AMAPS_DIRECT_V1","time_utc":utc(),"configured_sources":len(SOURCES),
+        "scheduled_sources":len(selected),"unselected_sources":len(SOURCES)-len(selected),"rotation_group":now.hour%2,
         "sources_read":successes,"pages_read":sum(s["pages_read"] for s in sources),
         "coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
         "commercial_admission":False,"sources":sources,
@@ -241,6 +348,15 @@ def run():
     return 2 if not successes else 0
 
 class Tests(TestCase):
+    def test_rotation(self):
+        a,b=map(set,(selected_sources(0),selected_sources(1)))
+        self.assertEqual(len(SOURCES),100)
+        self.assertEqual(len({origin(url) for key,url in SOURCES}),100)
+        self.assertEqual(len(a),55)
+        self.assertEqual(len(b),55)
+        self.assertEqual(a|b,set(SOURCES))
+        self.assertEqual(a&b,set(SOURCES[:CORE]))
+
     def test_domain_and_file(self):
         base="https://example.org/"
         self.assertIsNone(safe_url(base,"https://other.example/zakupki"))
