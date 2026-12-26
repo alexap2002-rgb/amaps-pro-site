@@ -1,8 +1,8 @@
 name: AMAPS public demand monitor
 on:
   schedule:
-    # 08:17–16:17 Moscow; one direct scan per hour, no overnight noise.
-    - cron: '17 5-13 * * *'
+    # Hourly UTC with two backup triggers. Restored state suppresses repeats.
+    - cron: '17,37,52 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -26,7 +26,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: automation/direct-state.json
-          key: amaps-direct-v1-${{ github.run_id }}
+          key: amaps-direct-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: amaps-direct-v1-
       - name: Test direct search and independent audit guard without requests
         run: |
@@ -35,11 +35,11 @@ jobs:
       - name: Read official buyer websites only
         run: python3 -B automation/amaps_direct_monitor.py
       - name: Save independent direct-source history
-        if: always() && hashFiles('automation/direct-state.json') != ''
+        if: success() && hashFiles('automation/direct-report.json') != '' && hashFiles('automation/direct-state.json') != ''
         uses: actions/cache/save@v4
         with:
           path: automation/direct-state.json
-          key: amaps-direct-v1-${{ github.run_id }}
+          key: amaps-direct-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish limited public-source audit
         if: always() && hashFiles('automation/direct-report.json') != ''
         uses: actions/upload-artifact@v4

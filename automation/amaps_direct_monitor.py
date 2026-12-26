@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Read-only public buyer-site pilot. No mail, CRM, secrets or commercial admission."""
-import argparse
+import os
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
@@ -294,8 +294,12 @@ def check_source(key, seed, fetch, previous, current):
             row.update(status="Н/Д",error="HTTP "+str(ex.code))
             if ex.code in (403,429):
                 out["access_limited"]=True
+                queue.clear()
         except (OSError,ValueError,LookupError) as ex:
             row.update(status="Н/Д",error=str(ex)[:100])
+        except Exception as ex:
+            row.update(status="Н/Д",error=type(ex).__name__)
+            queue.clear()
         out["checks"].append(row)
     out.update(pages_read=successes,observed_signals=signal_count,new_or_changed_observed_signals=changed,
                status="прочитано — ограниченная выборка" if successes else "Н/Д — требуется адресный резерв")
@@ -312,6 +316,16 @@ CORE = 10
 def selected_sources(hour):
     return SOURCES[:CORE] + SOURCES[CORE + hour % 2::2]
 
+def plan(meta, slot, scheduled):
+    last, group = meta.get("slot"), meta.get("group")
+    if type(last) is not int or group not in (0, 1):
+        return SOURCES, 0, "cold"
+    if scheduled and slot == last:
+        return (), group, "already_scanned"
+    if slot != last + 1 or not scheduled:
+        return SOURCES, 1-group, "recovery" if scheduled else "forced"
+    return selected_sources(1-group), 1-group, "rotation"
+
 def run():
     try:
         prev=json.loads(STATE.read_text(encoding="utf-8"))
@@ -322,7 +336,11 @@ def run():
         prev={}
     current=dict(prev)
     now=dt.datetime.now(dt.timezone.utc)
-    selected=selected_sources(now.hour)
+    slot=int(now.timestamp()//3600)
+    selected,group,mode=plan(prev.get("_scan",{}),slot,os.getenv("GITHUB_EVENT_NAME")=="schedule")
+    if not selected:
+        print("AMAPS_SKIP_V1",mode,slot)
+        return 0
     def worker(item):
         key,url=item
         local={}
@@ -335,13 +353,15 @@ def run():
             current.update(local)
     successes=sum(bool(s["pages_read"]) for s in sources)
     report={"schema":"AMAPS_DIRECT_V1","time_utc":utc(),"configured_sources":len(SOURCES),
-        "scheduled_sources":len(selected),"unselected_sources":len(SOURCES)-len(selected),"rotation_group":now.hour%2,
+        "scheduled_sources":len(selected),"unselected_sources":len(SOURCES)-len(selected),"rotation_group":group,"scan_mode":mode,"slot_utc":slot,
         "sources_read":successes,"pages_read":sum(s["pages_read"] for s in sources),
         "coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
         "commercial_admission":False,"sources":sources,
         "status":"Н/Д — ни один источник не прочитан" if successes==0 else "ограниченная выборка — требуется проверка первоисточника и адресный резерв"}
-    write(STATE,current)
     write(OUT,report)
+    if successes:
+        current["_scan"]={"slot":slot,"group":group}
+        write(STATE,current)
     print("AMAPS_DIRECT_V1 "+json.dumps({k:v for k,v in report.items() if k!="sources"},ensure_ascii=False),flush=True)
     for s in sources:
         print(s["source"],s["status"],"страниц:",s["pages_read"],"сигналов:",s["observed_signals"],"резерв: обязателен",flush=True)
@@ -387,6 +407,31 @@ class Tests(TestCase):
         self.assertEqual(again["new_or_changed_observed_signals"],0)
         self.assertEqual(again["confirmed_orders"],0)
         self.assertNotIn("Д16Т",json.dumps(first,ensure_ascii=False))
+
+    def test_gap_and_rotation(self):
+        for slot in (6,14,12):
+            self.assertEqual(len(plan({},slot,True)[0]),100)
+        meta={"slot":6,"group":0}
+        self.assertEqual(plan(meta,7,True)[0],selected_sources(1))
+        self.assertEqual(len(plan(meta,14,True)[0]),100)
+        self.assertEqual(len(plan(meta,6,True)[0]),0)
+        self.assertEqual(len(plan(meta,6,False)[0]),100)
+        self.assertEqual(len(plan({"slot":"bad"},7,True)[0]),100)
+
+    def test_limited_section(self):
+        def limited(url):
+            if url.endswith("/"):
+                return "x"*140+'<a href="/news">Новости</a><a href="/zakupki">Закупки</a>'
+            raise urllib.error.HTTPError(url,429,"limited",{},None)
+        r=check_source("test","https://example.org/",limited,{}, {})
+        self.assertEqual(len(r["checks"]),2)
+
+    def test_isolation(self):
+        def broken(url):
+            raise RuntimeError("private")
+        r=check_source("test","https://example.org/",broken,{}, {})
+        self.assertEqual(r["pages_read"],0)
+        self.assertNotIn("private",str(r))
 
 if __name__=="__main__":
     if "--self-test" in sys.argv:
