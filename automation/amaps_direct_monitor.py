@@ -75,7 +75,7 @@ SOURCES = (
     ("pilot-057", "https://milberg.ru/o-kompanii/"),  # Милберг
     ("pilot-058", "https://www.plava.ru/about/"),  # Плава
     ("pilot-059", "https://molmash-komplekt.ru/"),  # Молмаш Комплект
-    ("pilot-060", "https://tdnewtech.ru/page63470191.html"),  # TDNT Engineering
+    ("pilot-060", "https://tdnewtech.ru/tdnt_production"),  # TDNT Engineering
     ("pilot-061", "https://molexpert.ru/"),  # Молэксперт
     ("pilot-062", "https://emkostvologda.ru/"),  # Завод молочных машин
     ("pilot-063", "https://dairymach.com/o-kompanii/"),  # Дэйримаш
@@ -195,9 +195,15 @@ def classify(text):
         return "исключено: назначение требует проверки"
     if CLOSED.search(text):
         return "исключено: закрытая процедура"
-    if NEED.search(text) and PROFILE.search(text) and DEADLINE.search(text):
+    # Do not join unrelated navigation, job vacancies and products across a page.
+    def relevant(match):
+        if re.match(r"приглашаем поставщиков[^.!?]{0,100}провести[^.!?]{0,70}испытани", text[match.start():match.start()+230], re.I):
+            return False
+        return PROFILE.search(text,max(0,match.start()-220),match.end()+220)
+    demand=any(relevant(m) for m in NEED.finditer(text))
+    if demand and DEADLINE.search(text):
         return "сигнал: требуется проверка срока, ТЗ, покупателя и гражданского назначения"
-    if NEED.search(text) and PROFILE.search(text):
+    if demand:
         return "сигнал: требуется подтвердить свободный спрос и срок"
     return "нет доказанного сигнала в прочитанном тексте"
 
@@ -242,7 +248,7 @@ class Fetcher:
         if not self.allowed(url):
             raise ValueError("robots.txt запрещает или не подтверждает доступ")
         try:
-            b, typ = self.raw(url)
+            b, typ = self.raw(url, 4000000 if origin(url) == "evotor.ru" else 1500000)
         except urllib.error.HTTPError as ex:
             if ex.code not in (301,302,307,308):
                 raise
@@ -337,7 +343,7 @@ def run():
     current=dict(prev)
     now=dt.datetime.now(dt.timezone.utc)
     slot=int(now.timestamp()//3600)
-    selected,group,mode=plan(prev.get("_scan",{}),slot,os.getenv("GITHUB_EVENT_NAME")=="schedule")
+    selected,group,mode=plan(prev.get("_scan",{}),slot,os.getenv("GITHUB_EVENT_NAME") in ("schedule","push"))
     if not selected:
         print("AMAPS_SKIP_V1",mode,slot)
         return 0
@@ -407,6 +413,12 @@ class Tests(TestCase):
         self.assertEqual(again["new_or_changed_observed_signals"],0)
         self.assertEqual(again["confirmed_orders"],0)
         self.assertNotIn("Д16Т",json.dumps(first,ensure_ascii=False))
+
+    def test_supply_offer_and_context(self):
+        offer="Приглашаем поставщиков и производителей вентиляции провести испытания в нашей лаборатории. Алюминий"
+        self.assertFalse(classify(offer).startswith("сигнал"))
+        self.assertTrue(classify(offer+" Закупаем алюминиевые корпуса").startswith("сигнал"))
+        self.assertFalse(classify("Требуется сотрудник "+"каталог "*70+"алюминий").startswith("сигнал"))
 
     def test_gap_and_rotation(self):
         for slot in (6,14,12):
