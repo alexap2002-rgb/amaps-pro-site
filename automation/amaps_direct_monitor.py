@@ -116,12 +116,31 @@ SOURCES = (
     ("pilot-098", "https://www.vectorms.ru/"),  # Вектор-МС
     ("pilot-099", "https://www.medstern.ru/oem_odm_razrabotka.html"),  # Медстерн
     ("pilot-100", "https://okb-lab.ru/"),  # ОКБ Спектромарт
+    ("pilot-101", "https://owen.ru/"),
+    ("pilot-102", "https://vzljot.ru/"),
+    ("pilot-103", "https://meter.ru/"),
+    ("pilot-104", "https://pulsarm.ru/"),
+    ("pilot-105", "https://teplovodomer.ru/"),
+    ("pilot-106", "https://manotom.ru/"),
+    ("pilot-107", "https://akvilon.su/"),
+    ("pilot-108", "https://chromatec.ru/"),
+    ("pilot-109", "https://group.rostselmash.com/purchasing/bids_and_projects/tenders/"),
+    ("pilot-110", "https://gomselmash.by/konkursy-zakupki/"),
+    ("pilot-111", "https://ktk.evraz.com/zakupki/"),
+    ("pilot-112", "https://www.phosagro.ru/procurement/competitions/"),
+    ("pilot-113", "https://mmk.ru/ru/for-suppliers/supply/"),
+    ("pilot-114", "https://raz.tmk-group.ru/purchases"),
+    ("pilot-115", "https://www.sibur.ru/ru/procurement/buy/"),
+    ("pilot-116", "https://www.sinara-group.com/company/procurement/"),
 )
 UA = "AMAPS-DirectDemandMonitor/1.0"
-PROC = re.compile(r"закуп|снабжен|поставщикам|тендер|коопераци|procurement|supplier|tender|zakup", re.I)
+PROC = re.compile(r"закуп|снабжен|поставщикам|тендер|коопераци|аутсорсинг|импортозамещ|procurement|supplier|tender|zakup", re.I)
 NEWS = re.compile(r"новост|news|модернизац|производств|production", re.I)
-NEED = re.compile(r"требуется|закупаем|приглашаем поставщиков|запрос цен|запрос предложений|при[её]м предложений|закупка деталей", re.I)
-PROFILE = re.compile(r"алюмини|Д16Т|АМг\d*|АД31|электроэроз|проволочн\w* ЭДМ", re.I)
+NEED = re.compile(r"требу(?:ется|ются)|ищем (?:изготовител|подрядчик|поставщик)|тендер на |разместим заказ|закупаем|приглашаем поставщиков|запрос цен|запрос предложений|при[её]м предложений|закупка деталей", re.I)
+PROFILE = re.compile(r"алюмини|Д16Т?|АМг\d*|АД31|АК12|6061", re.I)
+PART = re.compile(r"корпус|крышк|панел|основани[еяй]\b|радиатор|плит[аыу]|фрезер|по (?:КД|чертеж)",re.I)
+EDM = re.compile(r"электроэроз|проволочн\w* ЭДМ",re.I)
+METAL = re.compile(r"\bвал(?:ы|ов|а|ик|у|ом)?\b|втул[ко]|фланц|шестер[её]н|зубчат\w+ кол[её]с|токарн|фрезер|механообработ|лазерн\w+ резк|гибк\w* (?:лист|металл)|сварн\w+ конструкц|отлив[ко]|оснастк|пресс-форм|изготовлени\w+ детал\w* по (?:КД|чертеж)",re.I)
 DEADLINE = re.compile(r"(?:срок (?:подачи|при[её]ма)|окончание при[её]ма|подать до|предложения до).{0,80}(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2})", re.I)
 SENSITIVE = re.compile(r"\b(?:ВПК|военн\w*|оборонн\w*|боев\w*|ракет\w*|оружи\w*|двойн\w* назначени\w*)\b", re.I)
 CLOSED = re.compile(r"закупка завершена|при[её]м предложений заверш[её]н|закупка отменена|торги завершены", re.I)
@@ -185,22 +204,35 @@ def route_links(base, page):
             continue
         key = label + " " + urllib.parse.urlsplit(url).path
         if PROC.search(key):
-            found[url] = 2
+            found[url] = 3 if METAL.search(key) or EDM.search(key) or PROFILE.search(key) else 2
         elif NEWS.search(key):
             found.setdefault(url, 1)
     return sorted(found, key=lambda x: (-found[x], x))
+
+def stream(text):
+    if SENSITIVE.search(text) or CLOSED.search(text):
+        return None
+    secondary=False
+    for m in NEED.finditer(text):
+        if re.match(r"приглашаем поставщиков[^.!?]{0,100}провести[^.!?]{0,70}испытани|требу(?:ется|ются)\s+(?:токар|фрезеровщик|оператор|сотрудник|инженер|сварщик)",text[m.start():m.start()+230],re.I):
+            continue
+        area=text[max(0,m.start()-90):m.end()+180]
+        if EDM.search(area) or (PROFILE.search(area) and PART.search(area)):
+            return "А"
+        if METAL.search(area):
+            secondary=True
+    return "Б" if secondary else None
+
+def totals(sources):
+    return {k:len({c["content_sha256"] for s in sources for c in s["checks"]
+                   if c.get("stream")==k}) for k in ("А","Б")}
 
 def classify(text):
     if SENSITIVE.search(text):
         return "исключено: назначение требует проверки"
     if CLOSED.search(text):
         return "исключено: закрытая процедура"
-    # Do not join unrelated navigation, job vacancies and products across a page.
-    def relevant(match):
-        if re.match(r"приглашаем поставщиков[^.!?]{0,100}провести[^.!?]{0,70}испытани", text[match.start():match.start()+230], re.I):
-            return False
-        return PROFILE.search(text,max(0,match.start()-220),match.end()+220)
-    demand=any(relevant(m) for m in NEED.finditer(text))
+    demand=stream(text)
     if demand and DEADLINE.search(text):
         return "сигнал: требуется проверка срока, ТЗ, покупателя и гражданского назначения"
     if demand:
@@ -288,12 +320,15 @@ def check_source(key, seed, fetch, previous, current):
             first = prior.get("first_seen_utc", row["checked_utc"])
             changed_now = bool(prior) and prior.get("sha256") != sha
             decision = classify(text)
+            row["stream"] = stream(text)
             current[route_id] = {"sha256":sha,"first_seen_utc":first,"last_success_utc":row["checked_utc"]}
             row.update(status="прочитано",content_sha256=sha,first_seen_utc=first,changed=changed_now,decision=decision)
             successes += 1
             if decision.startswith("сигнал:"):
                 signal_count += 1
                 changed += int(not prior or changed_now)
+            # Keep document discovery separate from verified reading or demand.
+            row["linked_documents"]=sum(bool(re.search(r"\.(?:pdf|xlsx?|docx?)(?:[?#]|$)",href,re.I)) for href,label in page.links)
             if url==seed:
                 queue.extend(route_links(url,page)[:2])
         except urllib.error.HTTPError as ex:
@@ -326,6 +361,8 @@ def plan(meta, slot, scheduled):
     last, group = meta.get("slot"), meta.get("group")
     if type(last) is not int or group not in (0, 1):
         return SOURCES, 0, "cold"
+    if meta.get("registry_size",100) != len(SOURCES):
+        return SOURCES, 1-group, "registry_change"
     if scheduled and slot == last:
         return (), group, "already_scanned"
     if slot != last + 1 or not scheduled:
@@ -361,12 +398,12 @@ def run():
     report={"schema":"AMAPS_DIRECT_V1","time_utc":utc(),"configured_sources":len(SOURCES),
         "scheduled_sources":len(selected),"unselected_sources":len(SOURCES)-len(selected),"rotation_group":group,"scan_mode":mode,"slot_utc":slot,
         "sources_read":successes,"pages_read":sum(s["pages_read"] for s in sources),
-        "coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
+        "candidate_pages_by_stream":totals(sources),"coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
         "commercial_admission":False,"sources":sources,
         "status":"Н/Д — ни один источник не прочитан" if successes==0 else "ограниченная выборка — требуется проверка первоисточника и адресный резерв"}
     write(OUT,report)
     if successes:
-        current["_scan"]={"slot":slot,"group":group}
+        current["_scan"]={"slot":slot,"group":group,"registry_size":len(SOURCES)}
         write(STATE,current)
     print("AMAPS_DIRECT_V1 "+json.dumps({k:v for k,v in report.items() if k!="sources"},ensure_ascii=False),flush=True)
     for s in sources:
@@ -376,10 +413,10 @@ def run():
 class Tests(TestCase):
     def test_rotation(self):
         a,b=map(set,(selected_sources(0),selected_sources(1)))
-        self.assertEqual(len(SOURCES),100)
-        self.assertEqual(len({origin(url) for key,url in SOURCES}),100)
-        self.assertEqual(len(a),55)
-        self.assertEqual(len(b),55)
+        self.assertEqual(len(SOURCES),116)
+        self.assertEqual(len({origin(url) for key,url in SOURCES}),116)
+        self.assertEqual(len(a),63)
+        self.assertEqual(len(b),63)
         self.assertEqual(a|b,set(SOURCES))
         self.assertEqual(a&b,set(SOURCES[:CORE]))
 
@@ -421,14 +458,15 @@ class Tests(TestCase):
         self.assertFalse(classify("Требуется сотрудник "+"каталог "*70+"алюминий").startswith("сигнал"))
 
     def test_gap_and_rotation(self):
+        self.assertEqual(plan({"slot":6,"group":0,"registry_size":100},6,True)[2],"registry_change")
         for slot in (6,14,12):
-            self.assertEqual(len(plan({},slot,True)[0]),100)
-        meta={"slot":6,"group":0}
+            self.assertEqual(len(plan({},slot,True)[0]),len(SOURCES))
+        meta={"slot":6,"group":0,"registry_size":len(SOURCES)}
         self.assertEqual(plan(meta,7,True)[0],selected_sources(1))
-        self.assertEqual(len(plan(meta,14,True)[0]),100)
+        self.assertEqual(len(plan(meta,14,True)[0]),len(SOURCES))
         self.assertEqual(len(plan(meta,6,True)[0]),0)
-        self.assertEqual(len(plan(meta,6,False)[0]),100)
-        self.assertEqual(len(plan({"slot":"bad"},7,True)[0]),100)
+        self.assertEqual(len(plan(meta,6,False)[0]),len(SOURCES))
+        self.assertEqual(len(plan({"slot":"bad"},7,True)[0]),len(SOURCES))
 
     def test_limited_section(self):
         def limited(url):
@@ -444,6 +482,26 @@ class Tests(TestCase):
         r=check_source("test","https://example.org/",broken,{}, {})
         self.assertEqual(r["pages_read"],0)
         self.assertNotIn("private",str(r))
+
+    def test_buyer_streams(self):
+        for phrase, target in [
+            ("Ищем подрядчика на фрезеровку корпуса Д16Т по чертежам", "А"),
+            ("Требуется изготовление валов и втулок по чертежам", "Б"),
+            ("Приглашаем поставщиков на лазерную резку стали", "Б"),
+            ("Закупаем алюминиевые корпуса по КД", "А"),
+            ("Требуется токарь для изготовления валов", None),
+            ("Изготовим валы по вашим чертежам", None),
+            ("Закупаем алюминиевый прокат", None),
+            ("Требуется изготовление втулок. Закупка отменена", None),
+            ("Закупаем валы для военной техники", None),
+            ("Требуется электроэрозионная обработка", "А")]:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(stream(phrase),target)
+
+    def test_counts(self):
+        records=[{"checks":[{"stream":"А","content_sha256":"a"},{"stream":"А","content_sha256":"a"},{"stream":"Б","content_sha256":"b"},{}]}]
+        self.assertEqual(totals(records),{"А":1,"Б":1})
+
 
 if __name__=="__main__":
     if "--self-test" in sys.argv:
