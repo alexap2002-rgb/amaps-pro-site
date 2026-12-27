@@ -32,6 +32,7 @@ jobs:
         run: |
           python3 -B automation/amaps_direct_monitor.py --self-test
           python3 -B automation/amaps_qwen_review.py --self-test
+          python3 -B automation/amaps_commercial_gate.py
       - name: Read official buyer websites only
         run: python3 -B automation/amaps_direct_monitor.py
       - name: Save independent direct-source history
