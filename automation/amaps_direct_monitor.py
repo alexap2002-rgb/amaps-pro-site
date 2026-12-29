@@ -329,7 +329,7 @@ PROFILE = re.compile(r"алюмини|Д16Т?|АМг\d*|АД31|АК12|6061", re.
 PART = re.compile(r"корпус|крышк|панел|основани[еяй]\b|радиатор|плит[аыу]|фрезер|по (?:КД|чертеж)",re.I)
 EDM = re.compile(r"электроэроз|проволочн\w* ЭДМ",re.I)
 METAL = re.compile(r"\bвал(?:ы|ов|а|ик|у|ом)?\b|втул[ко]|фланц|шестер[её]н|зубчат\w+ кол[её]с|токарн|фрезер|механообработ|лазерн\w+ резк|гибк\w* (?:лист|металл)|сварн\w+ конструкц|отлив[ко]|оснастк|пресс-форм|изготовлени\w+ детал\w* по (?:КД|чертеж)",re.I)
-DEADLINE = re.compile(r"(?:срок (?:подачи|при[её]ма)|окончание при[её]ма|подать до|предложения до).{0,80}(?:\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2})", re.I)
+DEADLINE = re.compile(r"(?:срок (?:подачи|при[её]ма)|окончание при[её]ма|подать до|предложения до|(?:направить|представить|подать).{0,180}?\bдо\b).{0,115}?(\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2})", re.I)
 SENSITIVE = re.compile(r"\b(?:ВПК|военн\w*|оборонн\w*|боев\w*|ракет\w*|оружи\w*|двойн\w* назначени\w*)\b", re.I)
 CLOSED = re.compile(r"закупка завершена|при[её]м предложений заверш[её]н|закупка отменена|торги завершены", re.I)
 OUT = Path("automation/direct-report.json")
@@ -425,13 +425,30 @@ def totals(sources):
     return {k:len({c["content_sha256"] for s in sources for c in s["checks"]
                    if c.get("stream")==k}) for k in ("А","Б")}
 
+def deadline_dates(text):
+    dates = []
+    for m in DEADLINE.finditer(text):
+        raw = m.group(1)
+        for fmt in ("%d.%m.%Y", "%Y-%m-%d"):
+            try:
+                dates.append(dt.datetime.strptime(raw,fmt).date())
+                break
+            except ValueError:
+                pass
+    return dates
+
 def classify(text):
     if SENSITIVE.search(text):
         return "исключено: назначение требует проверки"
     if CLOSED.search(text):
         return "исключено: закрытая процедура"
     demand=stream(text)
-    if demand and DEADLINE.search(text):
+    dates=deadline_dates(text)
+    # List pages often retain expired notices. Date alone is not proof of
+    # a current order; if every explicit response deadline is past, exclude.
+    if demand and dates and all(d < dt.datetime.now(dt.timezone.utc).date() for d in dates):
+        return "исключено: явно истёк срок приёма предложений"
+    if demand and dates:
         return "сигнал: требуется проверка срока, ТЗ, покупателя и гражданского назначения"
     if demand:
         return "сигнал: требуется подтвердить свободный спрос и срок"
@@ -539,7 +556,7 @@ def check_source(key, seed, fetch, previous, current):
             first = prior.get("first_seen_utc", row["checked_utc"])
             changed_now = bool(prior) and prior.get("sha256") != sha
             decision = classify(text)
-            row["stream"] = stream(text)
+            row["stream"] = stream(text) if decision.startswith("сигнал:") else None
             current[route_id] = {"sha256":sha,"first_seen_utc":first,"last_success_utc":row["checked_utc"]}
             row.update(status="прочитано",content_sha256=sha,first_seen_utc=first,changed=changed_now,decision=decision)
             successes += 1
@@ -746,6 +763,14 @@ class Tests(TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual(stream(phrase),target)
 
+    def test_expired_deadline_excluded(self):
+        old = "Тендер на закупку и поставку оснастки для станков. Коммерческое предложение необходимо направить на электронную почту до 17:00 по Московскому времени 23.01.2026 г."
+        self.assertIn("истёк срок",classify(old.replace("23.01.2026","23.01.2000")))
+        html="<p>"+old.replace("23.01.2026","23.01.2000")+"</p>"
+        r=check_source("test","https://example.org/",lambda _:html,{}, {})
+        self.assertEqual(r["observed_signals"],0)
+        self.assertIsNone(r["checks"][0]["stream"])
+        self.assertTrue(classify(old.replace("23.01.2026","23.01.2099")).startswith("сигнал"))
     def test_nested_tender_keeps_identifier(self):
         base="https://example.org/"
         seen=[]
