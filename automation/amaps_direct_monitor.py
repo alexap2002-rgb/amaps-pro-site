@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -318,9 +319,12 @@ SOURCES = (
     ("pilot-300", "https://zgm.kz/"),
 )
 UA = "AMAPS-DirectDemandMonitor/1.0"
+DETAIL_QUERY = re.compile(r"^(?:id|page|p|item|tender(?:_?id)?|order(?:_?id)?|purchase(?:_?id)?|notice(?:_?id)?|lot(?:_?id)?|news(?:_?id)?|ELEMENT_ID|section(?:_?id)?)$", re.I)
+MAX_PAGES = 5
+SOURCE_BUDGET = 25
 PROC = re.compile(r"закуп|снабжен|поставщикам|тендер|коопераци|аутсорсинг|импортозамещ|procurement|supplier|tender|zakup", re.I)
 NEWS = re.compile(r"новост|news|модернизац|производств|production", re.I)
-NEED = re.compile(r"требу(?:ется|ются)|ищем (?:изготовител|подрядчик|поставщик)|тендер на |разместим заказ|закупаем|приглашаем поставщиков|запрос цен|запрос предложений|при[её]м предложений|закупка деталей", re.I)
+NEED = re.compile(r"требу(?:ется|ются)|ищем (?:изготовител|подрядчик|поставщик)|тендер на |разместим заказ|закупаем|приглашаем поставщиков|запрос цен|запрос котировок|запрос предложений|при[её]м предложений|предмет закупки|потребность в|закупка (?:детал|вал|втул|фланц|корпус|крыш|панел|изготовлен)", re.I)
 PROFILE = re.compile(r"алюмини|Д16Т?|АМг\d*|АД31|АК12|6061", re.I)
 PART = re.compile(r"корпус|крышк|панел|основани[еяй]\b|радиатор|плит[аыу]|фрезер|по (?:КД|чертеж)",re.I)
 EDM = re.compile(r"электроэроз|проволочн\w* ЭДМ",re.I)
@@ -350,7 +354,11 @@ def safe_url(base, href):
             return None
         if re.search(r"/(?:login|auth|cart|checkout|personal)(?:/|$)", p.path, re.I):
             return None
-        return p._replace(fragment="", query="").geturl()
+        # Preserve only bounded public navigation identifiers; discard tracking,
+        # session, auth, free-text search and other arbitrary parameters.
+        q = [(k, v) for k,v in urllib.parse.parse_qsl(p.query, max_num_fields=40)
+             if DETAIL_QUERY.fullmatch(k) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", v)]
+        return p._replace(fragment="", query=urllib.parse.urlencode(sorted(q))).geturl()
     except ValueError:
         return None
 
@@ -380,15 +388,21 @@ class Page(HTMLParser):
     def normalized(self):
         return " ".join(" ".join(self.text).split())
 
-def route_links(base, page):
+def route_links(base, page, procurement_context=False):
     found = {}
     for href, label in page.links:
         url = safe_url(base, href)
         if not url or url.rstrip("/") == base.rstrip("/"):
             continue
         key = label + " " + urllib.parse.urlsplit(url).path
-        if PROC.search(key):
-            found[url] = 3 if METAL.search(key) or EDM.search(key) or PROFILE.search(key) else 2
+        # A procurement listing may link to detail pages by number/title
+        # rather than repeat "закупка" in every anchor.
+        if (METAL.search(key) or EDM.search(key) or (PROFILE.search(key) and PART.search(key))) and (PROC.search(key) or NEED.search(key) or procurement_context):
+            found[url] = 5
+        elif PROC.search(key):
+            found[url] = 4
+        elif procurement_context and (re.search(r"\b\d{4,}\b|подробн|извещени|документаци|техническ\w+ задан",key,re.I) or urllib.parse.urlsplit(url).query):
+            found[url] = 3
         elif NEWS.search(key):
             found.setdefault(url, 1)
     return sorted(found, key=lambda x: (-found[x], x))
@@ -430,10 +444,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Fetcher:
     def __init__(self):
         self.robots = {}
+        self.deadline = time.monotonic() + SOURCE_BUDGET
         self.opener = urllib.request.build_opener(NoRedirect())
     def raw(self, url, max_bytes=1500000):
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain"})
-        with self.opener.open(req, timeout=9) as rsp:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("истёк лимит времени источника")
+        with self.opener.open(req, timeout=min(6, remaining)) as rsp:
             b = rsp.read(max_bytes + 1)
             if len(b) > max_bytes:
                 raise ValueError("страница превышает лимит")
@@ -463,27 +481,41 @@ class Fetcher:
     def get(self, url):
         if not self.allowed(url):
             raise ValueError("robots.txt запрещает или не подтверждает доступ")
-        try:
-            b, typ = self.raw(url, 4000000 if origin(url) == "evotor.ru" else 1500000)
-        except urllib.error.HTTPError as ex:
-            if ex.code not in (301,302,307,308):
-                raise
-            target = safe_url(url, ex.headers.get("Location",""))
-            if not target or target == url or not self.allowed(target):
-                raise ValueError("перенаправление не разрешено")
-            b, typ = self.raw(target)
+        target = url
+        seen = {url}
+        for _ in range(3):
+            try:
+                b, typ = self.raw(target, 4000000 if origin(target) == "evotor.ru" else 1500000)
+                break
+            except urllib.error.HTTPError as ex:
+                if ex.code not in (301,302,303,307,308):
+                    raise
+                dest = safe_url(target, ex.headers.get("Location",""))
+                if not dest or dest in seen or not self.allowed(dest):
+                    raise ValueError("перенаправление не разрешено")
+                seen.add(dest)
+                target = dest
+        else:
+            raise ValueError("лимит перенаправлений")
         if "html" not in typ:
             raise ValueError("не HTML")
-        enc = re.search(r"charset=([\w-]+)", typ, re.I)
-        return b.decode(enc.group(1) if enc else "utf-8", errors="replace")
+        enc = re.search(r"charset=[\"']?([\w-]+)", typ, re.I)
+        if not enc:
+            enc = re.search(rb"charset\s*=\s*[\"']?([\w-]+)", b[:4096], re.I)
+            encoding = enc.group(1).decode("ascii") if enc else "utf-8-sig"
+        else:
+            encoding = enc.group(1)
+        return b.decode(encoding, errors="replace"), target
 
 def check_source(key, seed, fetch, previous, current):
     out = {"source":key,"seed":seed,"attempt_utc":utc(),"checks":[],"fallback_required":True,
            "confirmed_orders":0,"new_signals":None,"coverage":"Н/Д"}
     queue = [seed]
+    root = urllib.parse.urlunsplit(urllib.parse.urlsplit(seed)._replace(path="/",query="",fragment=""))
     signal_count, changed, successes = 0, 0, 0
     visited = set()
-    while queue and len(visited)<3:
+    deadline = time.monotonic() + SOURCE_BUDGET
+    while queue and len(visited)<MAX_PAGES and time.monotonic()<deadline:
         url = queue.pop(0)
         if url in visited:
             continue
@@ -493,7 +525,10 @@ def check_source(key, seed, fetch, previous, current):
         route_id = digest(url)
         row["route_sha256"] = route_id
         try:
-            h = fetch(url)
+            fetched = fetch(url)
+            h, effective = fetched if isinstance(fetched, tuple) else (fetched, url)
+            if effective != url:
+                visited.add(effective)
             page = Page()
             page.feed(h)
             text = page.normalized()
@@ -513,20 +548,34 @@ def check_source(key, seed, fetch, previous, current):
                 changed += int(not prior or changed_now)
             # Keep document discovery separate from verified reading or demand.
             row["linked_documents"]=sum(bool(re.search(r"\.(?:pdf|xlsx?|docx?)(?:[?#]|$)",href,re.I)) for href,label in page.links)
-            if url==seed:
-                queue.extend(route_links(url,page)[:2])
+            # Follow bounded procurement links from listing to detail;
+            # relative links must resolve against the final canonical URL.
+            context = bool(PROC.search(urllib.parse.urlsplit(effective).path))
+            row["procurement_route"] = context
+            links = route_links(effective,page,context)
+            for link in reversed(links[:MAX_PAGES]):
+                if link not in visited:
+                    if link in queue:
+                        queue.remove(link)
+                    queue.insert(0, link)
+            if url == seed and root not in visited and root not in queue:
+                queue.append(root)
         except urllib.error.HTTPError as ex:
             row.update(status="Н/Д",error="HTTP "+str(ex.code))
             if ex.code in (403,429):
                 out["access_limited"]=True
                 queue.clear()
+            elif ex.code in (404,410) and url == seed and root not in visited:
+                queue.append(root)
         except (OSError,ValueError,LookupError) as ex:
             row.update(status="Н/Д",error=str(ex)[:100])
         except Exception as ex:
             row.update(status="Н/Д",error=type(ex).__name__)
             queue.clear()
         out["checks"].append(row)
-    out.update(pages_read=successes,observed_signals=signal_count,new_or_changed_observed_signals=changed,
+    out.update(pages_read=successes,observed_signals=signal_count if successes else None,
+               new_or_changed_observed_signals=changed if successes else None,
+               budget_exhausted=bool(queue),
                status="прочитано — ограниченная выборка" if successes else "Н/Д — требуется адресный резерв")
     return out
 
@@ -551,7 +600,12 @@ def plan(meta, slot, scheduled):
         return (), group, "already_scanned"
     if slot != last + 1 or not scheduled:
         return SOURCES, 1-group, "recovery" if scheduled else "forced"
-    return selected_sources(1-group), 1-group, "rotation"
+    # Failed domains from the preceding cycle must not wait a full rotation.
+    # No same-cycle repeat of an unsuccessful direct request.
+    failed = set(meta.get("failed_sources", []))
+    regular = selected_sources(1-group)
+    retry = tuple(item for item in SOURCES if item[0] in failed and item not in regular)
+    return regular + retry, 1-group, "rotation_recovery" if retry else "rotation"
 
 def run():
     try:
@@ -564,7 +618,7 @@ def run():
     current=dict(prev)
     now=dt.datetime.now(dt.timezone.utc)
     slot=int(now.timestamp()//3600)
-    selected,group,mode=plan(prev.get("_scan",{}),slot,os.getenv("GITHUB_EVENT_NAME") in ("schedule","push"))
+    selected,group,mode=plan(prev.get("_scan",{}),slot,os.getenv("GITHUB_EVENT_NAME") == "schedule")
     if not selected:
         print("AMAPS_SKIP_V1",mode,slot)
         return 0
@@ -579,15 +633,20 @@ def run():
             sources.append(report)
             current.update(local)
     successes=sum(bool(s["pages_read"]) for s in sources)
+    failed = [s["source"] for s in sources if not s["pages_read"]]
     report={"schema":"AMAPS_DIRECT_V1","time_utc":utc(),"configured_sources":len(SOURCES),
         "scheduled_sources":len(selected),"unselected_sources":len(SOURCES)-len(selected),"rotation_group":group,"scan_mode":mode,"slot_utc":slot,
-        "sources_read":successes,"pages_read":sum(s["pages_read"] for s in sources),
+        "sources_read":successes,"sources_unread":len(failed),"unread_source_ids":failed,
+        "pages_read":sum(s["pages_read"] for s in sources),
+        "sources_with_budget_exhausted":sum(bool(s["budget_exhausted"]) for s in sources),
+        "procurement_pages_read":sum(c.get("procurement_route",False) for s in sources for c in s["checks"]),
         "candidate_pages_by_stream":totals(sources),"coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
         "commercial_admission":False,"sources":sources,
         "status":"Н/Д — ни один источник не прочитан" if successes==0 else "ограниченная выборка — требуется проверка первоисточника и адресный резерв"}
     write(OUT,report)
     if successes:
-        current["_scan"]={"slot":slot,"group":group,"registry_size":len(SOURCES)}
+        current["_scan"]={"slot":slot,"group":group,"registry_size":len(SOURCES),
+                          "failed_sources":failed}
         write(STATE,current)
     print("AMAPS_DIRECT_V1 "+json.dumps({k:v for k,v in report.items() if k!="sources"},ensure_ascii=False),flush=True)
     for s in sources:
@@ -680,10 +739,52 @@ class Tests(TestCase):
             ("Закупаем алюминиевый прокат", None),
             ("Требуется изготовление втулок. Закупка отменена", None),
             ("Закупаем валы для военной техники", None),
-            ("Требуется электроэрозионная обработка", "А")]:
+            ("Требуется электроэрозионная обработка", "А"),
+            ("Закупка валов и втулок по чертежам", "Б"),
+            ("Предмет закупки: алюминиевые корпуса по КД", "А"),
+            ("Запрос котировок: изготовление оснастки", "Б")]:
             with self.subTest(phrase=phrase):
                 self.assertEqual(stream(phrase),target)
 
+    def test_nested_tender_keeps_identifier(self):
+        base="https://example.org/"
+        seen=[]
+        pages={
+            base:"<p>"+("Главная страница компании. "*10)+'</p><a href="/zakupki">Закупки</a>',
+            base+"zakupki":"<p>"+("Публичный список закупок. "*10)+'</p><a href="/notice?id=43210&amp;utm_source=test">Изготовление валов</a>',
+            base+"notice?id=43210":"<p>"+("Требуется изготовление валов по чертежам. Приём предложений до 31.12.2099. "*4)+"</p>"}
+        def fetch(url):
+            seen.append(url)
+            return pages[url]
+        r=check_source("test",base,fetch,{}, {})
+        self.assertIn(base+"notice?id=43210",seen)
+        self.assertEqual(r["observed_signals"],1)
+        self.assertEqual(r["pages_read"],3)
+    def test_redirect_relative_resolution(self):
+        base="https://example.org/start"
+        target="https://www.example.org/folder/index"
+        seen=[]
+        def fetch(url):
+            seen.append(url)
+            if url==base:
+                return "<p>"+("Информация компании. "*10)+'</p><a href="zakupki">Закупки</a>', target
+            return "<p>"+("Информация компании. "*10)+"</p>"
+        check_source("test",base,fetch,{}, {})
+        self.assertIn("https://www.example.org/folder/zakupki",seen)
+    def test_source_retry_next_slot(self):
+        failed=selected_sources(0)[-1][0]
+        meta={"slot":6,"group":0,"registry_size":len(SOURCES),"failed_sources":[failed]}
+        picked,_,mode=plan(meta,7,True)
+        self.assertEqual(mode,"rotation_recovery")
+        self.assertIn(selected_sources(0)[-1],picked)
+        self.assertEqual(len(picked),156)
+        self.assertEqual(plan(meta,6,True)[0],())
+    def test_no_zero_on_unread(self):
+        def blocked(_): raise urllib.error.HTTPError("https://example.org/",403,"forbidden",{},None)
+        r=check_source("test","https://example.org/start",blocked,{}, {})
+        self.assertIsNone(r["observed_signals"])
+        self.assertIsNone(r["new_or_changed_observed_signals"])
+        self.assertEqual(len(r["checks"]),1)
     def test_counts(self):
         records=[{"checks":[{"stream":"А","content_sha256":"a"},{"stream":"А","content_sha256":"a"},{"stream":"Б","content_sha256":"b"},{}]}]
         self.assertEqual(totals(records),{"А":1,"Б":1})
@@ -694,3 +795,4 @@ if __name__=="__main__":
         unittest_main(argv=[sys.argv[0]])
     else:
         sys.exit(run())
+
