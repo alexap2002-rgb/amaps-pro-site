@@ -1,11 +1,11 @@
 <resources>
-<style name="FinControlTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
- <item name="android:colorAccent">#514896</item>
- <item name="android:windowLightStatusBar">true</item>
- <item name="android:statusBarColor">#F7F5EF</item>
- <item name="android:navigationBarColor">#F7F5EF</item>
- <item name="android:windowLightNavigationBar">true</item>
- <item name="android:windowBackground">#F7F5EF</item>
+<style name="FinControlTheme" parent="@android:style/Theme.Material.NoActionBar">
+ <item name="android:colorAccent">#D8B66B</item>
+ <item name="android:windowLightStatusBar">false</item>
+ <item name="android:statusBarColor">#181A1C</item>
+ <item name="android:navigationBarColor">#181A1C</item>
+ <item name="android:windowLightNavigationBar">false</item>
+ <item name="android:windowBackground">#181A1C</item>
  <item name="android:windowSoftInputMode">adjustResize|stateAlwaysHidden</item>
 </style>
 </resources>

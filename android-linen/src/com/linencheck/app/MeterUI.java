@@ -16,7 +16,7 @@ import java.math.*;
 
 final class MeterUI {
  static final int PURPLE=Visuals.TEAL, WHITE=0xffffffff, INK=MainActivity.INK, MUTED=MainActivity.MUTED;
- static final int[] COLORS={0xff83500b,0xff245e91,0xff9b435b,0xff984724}, PALES={0xfffaebc8,0xffe0eef8,0xfff9e3ea,0xffffe7d8}, DARK={0xff88541e,0xff285f83,0xff913d57,0xff905024}, LIGHT={0xffa1642c,0xff397a9b,0xffa74d64,0xffa06331};
+ static final int[] COLORS={0xffe6c47b,0xffb6ddf7,0xffffbfaa,0xffe8b778}, PALES={0xff342e25,0xff28333a,0xff3a2c2a,0xff352e25}, DARK={0xff26282a,0xff26282a,0xff26282a,0xff26282a}, LIGHT={0xff3a3730,0xff3a3730,0xff3a3730,0xff3a3730};
  static final int CAMERA=411, GALLERY=412, PERMISSION=413;
  final MainActivity a;final MeterDb db;String objectId="",meterId="";Bitmap pendingPhoto;ImageView photoPreview;TextView photoStatus;
  MeterUI(MainActivity a){this.a=a;db=new MeterDb(a);try{db.cleanupPhotos(new File(a.getFilesDir(),"meter_photos"));}catch(Exception ignored){}objectId=a.getSharedPreferences("meter_ui",0).getString("object","");}
@@ -25,7 +25,7 @@ final class MeterUI {
  String val(EditText e){return e.getText().toString().trim();}
  void add(LinearLayout p,View v,int gap){a.add(p,v,gap);}
  TextView tx(String s,int size,int color,boolean bold){return a.t(s,size,color,bold);}
- TextView action(String label,Runnable task,int color){TextView v=a.button(label,task,true);Visuals.ripple(a,v,a.bg(color,18));return v;}
+ TextView action(String label,Runnable task,int color){TextView v=a.button(label,task,true);return v;}
  void fail(String msg){Toast.makeText(a,tr(msg),Toast.LENGTH_LONG).show();}
  void reset(){meterId="";pendingPhoto=null;photoPreview=null;photoStatus=null;}
  boolean back(){if(!meterId.isEmpty()){reset();a.show(MainActivity.METERS);return true;}return false;}
@@ -50,13 +50,13 @@ final class MeterUI {
  MeterDb.Obj current(){try{return db.object(objectId);}catch(Exception e){List<MeterDb.Obj> list=db.objects();if(list.isEmpty())return null;objectId=list.get(0).id;return list.get(0);}}
  void selectObject(){List<MeterDb.Obj> list=db.objects();ArrayList<String> labels=new ArrayList<>();for(MeterDb.Obj o:list)labels.add(o.name+"\n"+address(o));labels.add(tr("m_add_object"));new AlertDialog.Builder(a).setTitle(tr("m_objects")).setItems(labels.toArray(new String[0]),(d,n)->{if(n==list.size()){createObject();return;}reset();objectId=list.get(n).id;a.getSharedPreferences("meter_ui",0).edit().putString("object",objectId).apply();a.show(MainActivity.METERS);}).setNegativeButton(tr("cancel"),null).show();}
  void show(){MeterDb.Obj o=current();if(o==null){a.heading("m_meters","m_address_rule");add(a.root,action("m_add_object",this::createObject,PURPLE),16);add(a.root,a.button("m_profile",this::profile,false),10);return;}if(!meterId.isEmpty()){try{MeterDb.Meter m=db.meter(meterId);if(m.object.equals(o.id)){detail(o,m);return;}}catch(Exception ignored){}reset();}
- LinearLayout hero=Visuals.hero(a,a.root,0xff4b4288,0xff6960a8);add(hero,tx("m_meters",28,WHITE,true),0);add(hero,tx(o.name,22,WHITE,true),14);add(hero,tx(address(o),15,0xfff6f2ff,false),3);add(hero,action("m_change_object",this::selectObject,0xff6253a4),12);
+ LinearLayout hero=Visuals.hero(a,a.root,0xff26282a,0xff3a3730);add(hero,tx("m_meters",28,WHITE,true),0);add(hero,tx(o.name,22,WHITE,true),14);add(hero,tx(address(o),15,0xfff7e6bc,false),3);add(hero,action("m_change_object",this::selectObject,0xffa77e41),12);
  add(a.root,tx("m_choose_meter",22,INK,true),20);
  int cols=a.getResources().getConfiguration().screenWidthDp<360||a.getResources().getConfiguration().fontScale>1.2f?1:2;for(int j=0;j<4;j+=cols){LinearLayout row=new LinearLayout(a);row.setOrientation(LinearLayout.HORIZONTAL);for(int i=j;i<j+cols;i++){final int k=i;LinearLayout tile=a.col();tile.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));Visuals.ripple(a,tile,a.bg(PALES[k],20));tile.setOnClickListener(v->chooseMeter(o,MeterLogic.TYPES[k]));TextView label=tx("m_"+MeterLogic.TYPES[k],16,COLORS[k],true);label.setMinHeight(a.dp(48));label.setGravity(Gravity.CENTER_VERTICAL);add(tile,label,0);ImageView img=illustration(MeterLogic.TYPES[k],112);fixedImage(tile,img,112,8);int count=db.meters(o.id,MeterLogic.TYPES[k]).size();add(tile,tx(count==0?"m_add_meter":tr("ui_meter_count")+": "+count,13,COLORS[k],true),8);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);lp.leftMargin=cols==2&&k%2==1?a.dp(5):0;lp.rightMargin=cols==2&&k%2==0?a.dp(5):0;row.addView(tile,lp);}add(a.root,row,10);}
  add(a.root,tx("m_illustration",12,MUTED,false),8);add(a.root,action("m_bill",()->bill(o),PURPLE),14);add(a.root,a.button("m_add_object",this::createObject,false),8);add(a.root,a.button("m_profile",this::profile,false),8);
  }
  int index(String type){return Arrays.asList(MeterLogic.TYPES).indexOf(type);}
- ImageView illustration(String type,int h){ImageView v=new ImageView(a);int id=a.getResources().getIdentifier("meter_"+type,"drawable",a.getPackageName());if(id!=0)v.setImageResource(id);v.setScaleType(ImageView.ScaleType.CENTER_CROP);v.setAdjustViewBounds(false);v.setContentDescription(tr("m_illustration"));v.setBackground(a.bg(0xffe4e9f2,12));v.setClipToOutline(true);v.setLayoutParams(new LinearLayout.LayoutParams(-1,a.dp(h)));return v;}
+ ImageView illustration(String type,int h){ImageView v=new ImageView(a);int id=a.getResources().getIdentifier("meter_"+type,"drawable",a.getPackageName());if(id!=0)v.setImageResource(id);v.setScaleType(ImageView.ScaleType.CENTER_CROP);v.setAdjustViewBounds(false);v.setContentDescription(tr("m_illustration"));v.setBackground(a.bg(0xff282a2c,12));v.setClipToOutline(true);v.setLayoutParams(new LinearLayout.LayoutParams(-1,a.dp(h)));return v;}
  // MainActivity.add uses wrap-content; a bounded inner container gives images a stable visual height.
  void fixedImage(LinearLayout p,ImageView im,int h,int gap){LinearLayout wrap=a.col();wrap.setMinimumHeight(a.dp(h));wrap.addView(im,new LinearLayout.LayoutParams(-1,a.dp(h)));add(p,wrap,gap);}
  void chooseMeter(MeterDb.Obj o,String type){List<MeterDb.Meter> list=db.meters(o.id,type);ArrayList<String> labels=new ArrayList<>();for(MeterDb.Meter m:list)labels.add(m.serial+(m.channel.isEmpty()?"":" · "+m.channel));labels.add(tr("m_add_meter"));new AlertDialog.Builder(a).setTitle(tr("m_"+type)).setItems(labels.toArray(new String[0]),(d,n)->{if(n==list.size()){createMeter(o,type);return;}reset();meterId=list.get(n).id;a.show(MainActivity.METERS);}).setNegativeButton(tr("cancel"),null).show();}

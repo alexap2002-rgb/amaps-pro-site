@@ -17,7 +17,7 @@ final class CountryPicker {
  static EditText locality(MainActivity a,LinearLayout f,String key,String initial,EditText country,EditText region){
    LinearLayout r=row(a,f,key);
    AutoCompleteTextView e=new AutoCompleteTextView(a);e.setSingleLine(true);e.setTextColor(MainActivity.INK);e.setTextSize(16);e.setHint(a.tr("addr_choose_or_type"));e.setText(initial);e.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
-   e.setBackground(Visuals.surface(a,0xfffafaf7,0xffd9dfd9,14));e.setMinHeight(a.dp(52));e.setPadding(a.dp(13),a.dp(11),a.dp(13),a.dp(11));e.setThreshold(0);e.setContentDescription(a.tr(key));
+   e.setBackground(Visuals.surface(a,0xff262728,0xff50483b,14));e.setMinHeight(a.dp(52));e.setPadding(a.dp(13),a.dp(11),a.dp(13),a.dp(11));e.setThreshold(0);e.setContentDescription(a.tr(key));
    Runnable refresh=()->{Set<String> names=new LinkedHashSet<>();String c=code(country),rg=region==null?null:region.getText().toString().trim();names.addAll(AddressData.options(c,rg));
      for(String pref:new String[]{"profile_local_v4","region_v3_1","region_v3_2","region_v3_3"}){android.content.SharedPreferences p=a.getSharedPreferences(pref,0);String n=p.getString(key,"");if(!n.isEmpty()&&c.equals(p.getString("country",""))&&(rg==null||AddressData.same(rg,p.getString("region",""))))names.add(n);}
      if(a.meterUI!=null)for(MeterDb.Obj o:a.meterUI.db.objects())if(c.equals(o.country)&&(rg==null||AddressData.same(rg,o.region))){String n=key.equals("region")?o.region:o.city;if(!n.isEmpty())names.add(n);}

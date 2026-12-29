@@ -7,7 +7,7 @@ import android.widget.*;
 import android.animation.ValueAnimator;
 final class MeterMotionView extends FrameLayout implements SensorEventListener {
  final MainActivity a;final String type;final SensorManager manager;final Sensor sensor;final Paint paint=new Paint(3);float tilt=0,phase=0;boolean registered;
- MeterMotionView(MainActivity a,String type,ImageView image){super(a);this.a=a;this.type=type;manager=(SensorManager)a.getSystemService(Context.SENSOR_SERVICE);sensor=manager==null?null:manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);setBackground(a.bg(0xffe6edf7,14));setClipToOutline(true);addView(image,new FrameLayout.LayoutParams(-1,-1));setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+ MeterMotionView(MainActivity a,String type,ImageView image){super(a);this.a=a;this.type=type;manager=(SensorManager)a.getSystemService(Context.SENSOR_SERVICE);sensor=manager==null?null:manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);setBackground(a.bg(0xff282a2c,14));setClipToOutline(true);addView(image,new FrameLayout.LayoutParams(-1,-1));setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
  boolean enabled(){return a.getSharedPreferences("settings_v3",0).getBoolean("motion",true)&&ValueAnimator.areAnimatorsEnabled();}
  void sync(){boolean want=isAttachedToWindow()&&getWindowVisibility()==VISIBLE&&isShown()&&enabled()&&sensor!=null;if(want&&!registered)registered=manager.registerListener(this,sensor,SensorManager.SENSOR_DELAY_UI);else if(!want&&registered){manager.unregisterListener(this);registered=false;tilt=0;invalidate();}}
  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();sync();}

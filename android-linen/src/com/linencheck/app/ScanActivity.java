@@ -19,9 +19,9 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
  private final MultiFormatReader reader=new MultiFormatReader();
  String tr(String s){return LocaleText.tr(getSharedPreferences("settings_v3",MODE_PRIVATE).getString("language","ru"),s);}
  @Override public void onCreate(Bundle b){super.onCreate(b);
-  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().setStatusBarColor(0xff102f37);
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().setStatusBarColor(0xff18191a);
   Map<DecodeHintType,Object> hints=new EnumMap<>(DecodeHintType.class);hints.put(DecodeHintType.POSSIBLE_FORMATS,Collections.singletonList(BarcodeFormat.QR_CODE));hints.put(DecodeHintType.TRY_HARDER,true);reader.setHints(hints);
-  LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(0xff102f37);layout.setPadding(16,16,16,16);
+  LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setBackgroundColor(0xff18191a);layout.setPadding(16,16,16,16);
   status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(20);status.setText(tr("scan_instruction"));layout.addView(status);
   surface=new SurfaceView(this);layout.addView(surface,new LinearLayout.LayoutParams(-1,0,1));surface.getHolder().addCallback(this);
   torch=new Button(this);torch.setText(tr("flash"));torch.setMinHeight(48);torch.setOnClickListener(v->toggle());layout.addView(torch);

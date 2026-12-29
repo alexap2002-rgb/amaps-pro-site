@@ -38,3 +38,11 @@ Cascading country, region, city, street, house, apartment inputs. Offline starte
 - Normalize already-paid existing and incoming payment occurrences, including once-only plans. Duplicate journal identity checks no longer poison deduplication sets.
 - SQLite schema v1→v2 adds a date index without deleting rows. Backup encryption and I/O move off the UI thread. Recovery across preferences, DB and photos is best-effort on ordinary exceptions, not guaranteed atomic across abrupt process loss.
 - Separate pilot package .v90 permits coexistence with .v81 even when prior signing keys differ. Do not uninstall earlier pilots; a v1 backup cannot transfer old metering data. Real-device restore and sensor/QR checks pending.
+
+## 0.9.1 — Graphite & Gold pilot
+- Graphite surfaces, warm gold accent, high-contrast large action labels, dark native dialogs and a consistent chart palette.
+- On the current month's dashboard: forecast from recorded income less paid expenses and unpaid obligations through month-end (including overdue). Not a bank account balance.
+- Per-category monthly limits, visible spent/remaining amounts and overspend warnings; recent expense category shortcuts retain the existing keypad.
+- Optional category limits in encrypted journal backup v2; prior backups are still accepted. Existing data structures and seven locales remain.
+- Competitor study: Actual Budget public web demo (budget columns and schedules actually exercised); Wallet planned payments, YNAB targets, Monefy speed, Spendee wallets, Money Manager monthly categories, Zenmoney QR and Госуслуги Дом meter workflow reviewed from public documentation. No claim of on-device testing of their native apps.
+- Pilot package v91 can coexist with v90; export encrypted journal from v90 and import in v91. Do not remove v90 before verifying imported data. Stable in-place upgrade requires a consistent signing key and package.
