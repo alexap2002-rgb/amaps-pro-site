@@ -1,12 +1,4 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
- <path android:pathData="M23,1H85Q107,1 107,23V85Q107,107 85,107H23Q1,107 1,85V23Q1,1 23,1Z" android:strokeColor="#585044" android:strokeWidth="1.5"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108" android:startColor="#393B3D" android:centerColor="#232526" android:endColor="#141617"/></aapt:attr></path>
- <path android:fillColor="#151719" android:pathData="M30,36L67,30Q73,29 75,35L78,43L30,43Z"/>
- <path android:fillColor="#D8B66B" android:pathData="M30,36L66,29Q73,28 76,35L78,42L73,42L71,36Q70,33 66,34L30,41Z"/>
- <path android:fillColor="#28292A" android:strokeWidth="3" android:strokeLineJoin="round" android:pathData="M27,43Q27,36 34,36L73,36Q80,36 80,43L80,69Q80,76 73,76L34,76Q27,76 27,69Z">
-  <aapt:attr name="android:strokeColor"><gradient android:type="linear" android:startX="28" android:startY="34" android:endX="80" android:endY="78" android:startColor="#F4DDA5" android:centerColor="#D8B66B" android:endColor="#A67A35"/></aapt:attr>
- </path>
- <path android:fillColor="#D8B66B" android:fillAlpha="0.6" android:pathData="M35,64h5v5h-5zM44,59h5v10h-5zM53,53h5v16h-5z"/>
- <path android:fillColor="#00000000" android:strokeColor="#F4DDA5" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M35,58L43,53L48,55L59,44M52,44H59V51"/>
- <path android:fillColor="#D8B66B" android:pathData="M72,49H82Q85,49 85,52V63Q85,66 82,66H72Q65,66 65,57.5Q65,49 72,49Z"/>
- <path android:fillColor="#272829" android:pathData="M73,57.5m-2.6,0a2.6,2.6 0,1 0,5.2 0a2.6,2.6 0,1 0,-5.2 0"/>
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+ <item><shape android:shape="rectangle"><corners android:radius="22dp"/><gradient android:angle="270" android:startColor="#393B3D" android:centerColor="#232526" android:endColor="#141617"/><stroke android:width="1dp" android:color="#6D5939"/><size android:width="108dp" android:height="108dp"/></shape></item>
+ <item android:drawable="@drawable/ic_fincontrol_mark"/>
+</layer-list>
