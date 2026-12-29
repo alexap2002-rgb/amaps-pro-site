@@ -4,6 +4,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 import hashlib
+import io
 import json
 import re
 import sys
@@ -12,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import urllib.robotparser
+import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest import TestCase, main as unittest_main
@@ -322,6 +324,10 @@ UA = "AMAPS-DirectDemandMonitor/1.0"
 DETAIL_QUERY = re.compile(r"^(?:id|page|p|item|tender(?:_?id)?|order(?:_?id)?|purchase(?:_?id)?|notice(?:_?id)?|lot(?:_?id)?|news(?:_?id)?|ELEMENT_ID|section(?:_?id)?)$", re.I)
 MAX_PAGES = 5
 SOURCE_BUDGET = 25
+MAX_DOCUMENTS = 2
+MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
+DOCUMENT_NAME = re.compile(r"\.(?:pdf|zip|rar|docx?|xlsx?|dwg|dxf)(?:$|[?#])", re.I)
+DOCUMENT_LABEL = re.compile(r"черт[её]ж|техническ\w+ задан|\bТЗ\b|спецификаци|документаци", re.I)
 PROC = re.compile(r"закуп|снабжен|поставщикам|тендер|коопераци|аутсорсинг|импортозамещ|procurement|supplier|tender|zakup", re.I)
 NEWS = re.compile(r"новост|news|модернизац|производств|production", re.I)
 NEED = re.compile(r"требу(?:ется|ются)|ищем (?:изготовител|подрядчик|поставщик)|тендер на |разместим заказ|закупаем|приглашаем поставщиков|запрос цен|запрос котировок|запрос предложений|при[её]м предложений|предмет закупки|потребность в|закупка (?:детал|вал|втул|фланц|корпус|крыш|панел|изготовлен)", re.I)
@@ -361,6 +367,74 @@ def safe_url(base, href):
         return p._replace(fragment="", query=urllib.parse.urlencode(sorted(q))).geturl()
     except ValueError:
         return None
+
+def document_url(base, href):
+    """Public same-origin document links only; no tokens or login paths."""
+    try:
+        p = urllib.parse.urlsplit(urllib.parse.urljoin(base, href))
+        if (p.scheme != "https" or origin(base) != origin(p.geturl()) or p.username or p.password
+                or p.port not in (None, 443) or re.search(r"/(?:login|auth|cart|checkout|personal)(?:/|$)", p.path, re.I)):
+            return None
+        q = urllib.parse.parse_qsl(p.query, max_num_fields=40, keep_blank_values=True)
+        if any(not (DETAIL_QUERY.fullmatch(k) or k.lower() in ("fileid","file_id","ids"))
+               or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",v) for k,v in q):
+            return None
+        return p._replace(fragment="").geturl()
+    except ValueError:
+        return None
+
+def document_links(base, page):
+    found = {}
+    for href, label in page.links:
+        if DOCUMENT_NAME.search(href) or (DOCUMENT_LABEL.search(label) and re.search(r"download|files?/",href,re.I)):
+            url = document_url(base,href)
+            if url:
+                found[url] = int(bool(DOCUMENT_LABEL.search(label)))
+    return sorted(found,key=lambda u:(-found[u],u))
+
+def inspect_document(data, content_type):
+    """Validate bytes, not a clickable link or HTTP 200; never extract to disk."""
+    if not data or len(data)>MAX_DOCUMENT_BYTES:
+        raise ValueError("файл пуст или превышает лимит")
+    if "html" in content_type.lower() or data.lstrip().startswith(b"<"):
+        raise ValueError("вместо документа получен HTML")
+    result = {"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()}
+    if data.startswith(b"PK\x03\x04"):
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            entries=archive.infolist()
+            if not entries or len(entries)>500 or sum(e.file_size for e in entries)>64*1024*1024:
+                raise ValueError("небезопасный объём архива")
+            if any(e.flag_bits & 1 or e.filename.startswith(('/', '\\')) or '..' in e.filename.replace('\\','/').split('/') or re.match(r'^[A-Za-z]:',e.filename) or (e.external_attr>>16)&0o170000==0o120000 for e in entries):
+                raise ValueError("небезопасная запись или шифрование архива")
+            if archive.testzip() is not None:
+                raise ValueError("ошибка CRC архива")
+            result.update(format="ZIP",members=len(entries))
+    elif data.startswith(b"%PDF-") and b"%%EOF" in data[-2048:]:
+        result.update(format="PDF")
+    else:
+        raise ValueError("формат документа не подтверждён")
+    return result
+
+def check_documents(base,page,fetch_document):
+    links=document_links(base,page)
+    checks=[]
+    for url in links[:MAX_DOCUMENTS]:
+        row={"route_sha256":digest(url),"checked_utc":utc()}
+        try:
+            data,typ=fetch_document(url)
+            row.update(inspect_document(data,typ),status="файл получен, содержание ТЗ не квалифицировано")
+        except urllib.error.HTTPError as ex:
+            row.update(status="не получен",error="HTTP "+str(ex.code))
+            checks.append(row)
+            if ex.code in (401,403,429):
+                break
+            continue
+        except (OSError,ValueError,zipfile.BadZipFile,RuntimeError,NotImplementedError) as ex:
+            # Never include URL, file name, document data or arbitrary exception text in public logs.
+            safe_errors=("файл пуст или превышает лимит","вместо документа получен HTML","небезопасный объём архива","небезопасная запись или шифрование архива","ошибка CRC архива","формат документа не подтверждён","robots.txt: доступ запрещён правилами","robots.txt: правила недоступны","robots.txt: правила не подтверждены","перенаправление документа запрещено","лимит перенаправлений документа","истёк лимит времени источника","страница превышает лимит")
+            row.update(status="не получен",error=str(ex) if str(ex) in safe_errors else type(ex).__name__)
+        checks.append(row)
+    return len(links),checks
 
 class Page(HTMLParser):
     def __init__(self):
@@ -464,8 +538,8 @@ class Fetcher:
         self.robot_reasons = {}
         self.deadline = time.monotonic() + SOURCE_BUDGET
         self.opener = urllib.request.build_opener(NoRedirect())
-    def raw(self, url, max_bytes=1500000):
-        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html,text/plain"})
+    def raw(self, url, max_bytes=1500000, accept="text/html,text/plain"):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": accept})
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("истёк лимит времени источника")
@@ -552,7 +626,26 @@ class Fetcher:
             encoding = enc.group(1)
         return b.decode(encoding, errors="replace"), target
 
-def check_source(key, seed, fetch, previous, current):
+    def get_document(self,url):
+        target=url
+        seen={url}
+        for _ in range(3):
+            if not self.allowed(target):
+                p=urllib.parse.urlsplit(target)
+                raise ValueError(self.robot_reasons.get(p.scheme+"://"+p.netloc,"robots.txt: правила не подтверждены"))
+            try:
+                return self.raw(target,MAX_DOCUMENT_BYTES,"application/zip,application/pdf,application/octet-stream,*/*;q=0.1")
+            except urllib.error.HTTPError as ex:
+                if ex.code not in (301,302,303,307,308):
+                    raise
+                dest=document_url(target,ex.headers.get("Location",""))
+                if not dest or dest in seen:
+                    raise ValueError("перенаправление документа запрещено")
+                seen.add(dest)
+                target=dest
+        raise ValueError("лимит перенаправлений документа")
+
+def check_source(key, seed, fetch, previous, current, fetch_document=None):
     out = {"source":key,"seed":seed,"attempt_utc":utc(),"checks":[],"fallback_required":True,
            "confirmed_orders":0,"new_signals":None,"coverage":"Н/Д"}
     queue = [seed]
@@ -592,7 +685,16 @@ def check_source(key, seed, fetch, previous, current):
                 signal_count += 1
                 changed += int(not prior or changed_now)
             # Keep document discovery separate from verified reading or demand.
-            row["linked_documents"]=sum(bool(re.search(r"\.(?:pdf|xlsx?|docx?)(?:[?#]|$)",href,re.I)) for href,label in page.links)
+            row["linked_documents"]=len(document_links(effective,page))
+            if decision.startswith("сигнал:"):
+                row["qualification_status"]="НЕ ЗАВЕРШЕНА"
+                row["commercial_admission"]=False
+                if fetch_document is not None:
+                    _,row["document_checks"]=check_documents(effective,page,fetch_document)
+                    row["documents_pending"]=max(0,row["linked_documents"]-len(row["document_checks"]))
+                else:
+                    row["document_checks"]=[]
+                    row["documents_pending"]=row["linked_documents"]
             # Follow bounded procurement links from listing to detail;
             # relative links must resolve against the final canonical URL.
             context = bool(PROC.search(urllib.parse.urlsplit(effective).path))
@@ -670,7 +772,8 @@ def run():
     def worker(item):
         key,url=item
         local={}
-        report=check_source(key,url,Fetcher().get,prev,local)
+        fetcher=Fetcher()
+        report=check_source(key,url,fetcher.get,prev,local,fetcher.get_document)
         return report,local
     sources=[]
     with ThreadPoolExecutor(max_workers=10) as pool:
@@ -686,6 +789,10 @@ def run():
         "sources_with_budget_exhausted":sum(bool(s["budget_exhausted"]) for s in sources),
         "procurement_pages_read":sum(c.get("procurement_route",False) for s in sources for c in s["checks"]),
         "candidate_pages_by_stream":totals(sources),"coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
+        "qualification_complete":False,
+        "documents_attempted":sum(len(c.get("document_checks",[])) for s in sources for c in s["checks"]),
+        "documents_received":sum("sha256" in d for s in sources for c in s["checks"] for d in c.get("document_checks",[])),
+        "documents_pending":sum(c.get("documents_pending",0) for s in sources for c in s["checks"]),
         "commercial_admission":False,"sources":sources,
         "status":"Н/Д — ни один источник не прочитан" if successes==0 else "ограниченная выборка — требуется проверка первоисточника и адресный резерв"}
     write(OUT,report)
@@ -699,6 +806,57 @@ def run():
     return 2 if not successes else 0
 
 class Tests(TestCase):
+    def test_document_link_priority_and_safety(self):
+        p=Page(); p.feed('<a href="/drawing.zip">Чертежи</a><a href="/app/files/download/abc">Техническое задание</a><a href="/form.pdf">Форма</a><a href="https://elsewhere.test/secret.zip">ТЗ</a><a href="/file.zip?token=hidden">ТЗ</a>')
+        self.assertEqual(document_links("https://example.org/",p),["https://example.org/app/files/download/abc","https://example.org/drawing.zip","https://example.org/form.pdf"])
+
+    def test_zip_bytes_not_html(self):
+        b=io.BytesIO()
+        with zipfile.ZipFile(b,"w") as z: z.writestr("drawing.txt","test")
+        self.assertEqual(inspect_document(b.getvalue(),"application/zip")["members"],1)
+        with self.assertRaisesRegex(ValueError,"HTML"):
+            inspect_document(b"<html>Bidzaar</html>","text/html")
+        with self.assertRaisesRegex(ValueError,"формат"):
+            inspect_document(b"not a document","application/zip")
+
+    def test_archive_unsafe_path(self):
+        b=io.BytesIO()
+        with zipfile.ZipFile(b,"w") as z: z.writestr("../outside.txt","test")
+        with self.assertRaisesRegex(ValueError,"небезопасная запись"):
+            inspect_document(b.getvalue(),"application/zip")
+
+    def test_document_robots_denial(self):
+        f=Fetcher(); seen=[]
+        def raw(url,max_bytes=1500000,accept="text/html,text/plain"):
+            seen.append(url)
+            if url.endswith("/robots.txt"):
+                return b"User-agent: *\nDisallow: /api/filestorage/files/download\n", "text/plain"
+            raise AssertionError("must not request blocked route")
+        f.raw=raw
+        with self.assertRaisesRegex(ValueError,"доступ запрещён"):
+            f.get_document("https://example.org/api/filestorage/files/download?ids=abc")
+        self.assertEqual(seen,["https://example.org/robots.txt"])
+
+    def test_candidate_archive_evidence_and_no_admission(self):
+        base="https://example.org/"
+        b=io.BytesIO()
+        with zipfile.ZipFile(b,"w") as z: z.writestr("private_drawing.txt","private text")
+        page='<p>'+('Требуется изготовление валов по чертежам. Приём предложений до 31.12.2099. '*4)+'</p><a href="/drawings.zip">Чертежи</a>'
+        r=check_source("test",base,lambda _:page,{}, {},lambda _:(b.getvalue(),"application/zip"))
+        c=r["checks"][0]
+        self.assertEqual(c["qualification_status"],"НЕ ЗАВЕРШЕНА")
+        self.assertFalse(c["commercial_admission"])
+        self.assertEqual(c["document_checks"][0]["members"],1)
+        self.assertNotIn("private_drawing",str(r))
+        self.assertNotIn("private text",str(r))
+        self.assertNotIn("https://example.org/drawings.zip",str(r))
+
+    def test_document_html_does_not_count_as_received(self):
+        p=Page(); p.feed('<a href="/drawing.zip">Чертежи</a>')
+        _,rows=check_documents("https://example.org/",p,lambda _: (b"<html>Bidzaar</html>","text/html"))
+        self.assertEqual(rows[0]["error"],"вместо документа получен HTML")
+        self.assertNotIn("sha256",rows[0])
+
     def test_rotation(self):
         a,b=map(set,(selected_sources(0),selected_sources(1)))
         self.assertEqual(len(SOURCES),300)
