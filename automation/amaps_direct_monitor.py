@@ -461,6 +461,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Fetcher:
     def __init__(self):
         self.robots = {}
+        self.robot_reasons = {}
         self.deadline = time.monotonic() + SOURCE_BUDGET
         self.opener = urllib.request.build_opener(NoRedirect())
     def raw(self, url, max_bytes=1500000):
@@ -479,25 +480,52 @@ class Fetcher:
         if host not in self.robots:
             rp = urllib.robotparser.RobotFileParser()
             try:
-                b, typ = self.raw(host + "/robots.txt", 512000)
-                if "html" in typ or b.lstrip().startswith(b"<"):
-                    raise ValueError("неверный robots.txt")
-                rp.parse(b.decode("utf-8-sig").splitlines())
-            except urllib.error.HTTPError as ex:
-                if ex.code == 404:
-                    rp.parse([])
+                # A canonical HTTPS www/non-www redirect of robots.txt is
+                # normal. Follow it only on the same origin family and only
+                # to robots.txt; never bypass a deny, 403, 429 or unknown policy.
+                target = host + "/robots.txt"
+                seen = {target}
+                for _ in range(3):
+                    try:
+                        b, typ = self.raw(target, 512000)
+                        if "html" in typ or b.lstrip().startswith(b"<"):
+                            raise ValueError("robots.txt: вместо правил получен HTML")
+                        rp.parse(b.decode("utf-8-sig").splitlines())
+                        break
+                    except urllib.error.HTTPError as ex:
+                        if ex.code == 404:
+                            rp.parse([])
+                            break
+                        if ex.code not in (301,302,303,307,308):
+                            raise
+                        dest = safe_url(target, ex.headers.get("Location",""))
+                        if not dest or dest in seen or urllib.parse.urlsplit(dest).path != "/robots.txt" or urllib.parse.urlsplit(dest).query:
+                            raise ValueError("robots.txt: запрещённое перенаправление")
+                        seen.add(dest)
+                        target = dest
                 else:
-                    self.robots[host] = None
-                    return False
-            except (OSError, ValueError):
+                    raise ValueError("robots.txt: предел перенаправлений")
+            except urllib.error.HTTPError as ex:
                 self.robots[host] = None
+                self.robot_reasons[host] = "robots.txt: HTTP " + str(ex.code)
+                return False
+            except (OSError, ValueError, UnicodeError) as ex:
+                self.robots[host] = None
+                self.robot_reasons[host] = "robots.txt: правила недоступны" if isinstance(ex,OSError) else "robots.txt: правила не подтверждены"
                 return False
             self.robots[host] = rp
         rp = self.robots[host]
-        return rp is not None and rp.can_fetch(UA, url)
+        if rp is None:
+            return False
+        allowed = rp.can_fetch(UA, url)
+        if not allowed:
+            self.robot_reasons[host] = "robots.txt: доступ запрещён правилами"
+        return allowed
+
     def get(self, url):
         if not self.allowed(url):
-            raise ValueError("robots.txt запрещает или не подтверждает доступ")
+            p = urllib.parse.urlsplit(url)
+            raise ValueError(self.robot_reasons.get(p.scheme + "://" + p.netloc,"robots.txt: правила не подтверждены"))
         target = url
         seen = {url}
         for _ in range(3):
@@ -763,6 +791,39 @@ class Tests(TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual(stream(phrase),target)
 
+    def test_robots_canonical_redirect(self):
+        f=Fetcher()
+        seen=[]
+        def raw(url,max_bytes=1500000):
+            seen.append(url)
+            if url=="https://example.org/robots.txt":
+                raise urllib.error.HTTPError(url,301,"redirect",{"Location":"https://www.example.org/robots.txt"},None)
+            if url=="https://www.example.org/robots.txt":
+                return b"User-agent: *\nDisallow: /private\n", "text/plain"
+            raise AssertionError(url)
+        f.raw=raw
+        self.assertTrue(f.allowed("https://example.org/public"))
+        self.assertFalse(f.allowed("https://example.org/private"))
+        self.assertEqual(len(seen),2)
+    def test_robots_forbidden_not_bypassed(self):
+        f=Fetcher()
+        seen=[]
+        def raw(url,max_bytes=1500000):
+            seen.append(url)
+            raise urllib.error.HTTPError(url,403,"forbidden",{},None)
+        f.raw=raw
+        self.assertFalse(f.allowed("https://example.org/public"))
+        self.assertEqual(seen,["https://example.org/robots.txt"])
+        self.assertEqual(f.robot_reasons["https://example.org"],"robots.txt: HTTP 403")
+    def test_robots_external_redirect_not_followed(self):
+        f=Fetcher()
+        seen=[]
+        def raw(url,max_bytes=1500000):
+            seen.append(url)
+            raise urllib.error.HTTPError(url,302,"redirect",{"Location":"https://other.example/robots.txt"},None)
+        f.raw=raw
+        self.assertFalse(f.allowed("https://example.org/public"))
+        self.assertEqual(len(seen),1)
     def test_expired_deadline_excluded(self):
         old = "Тендер на закупку и поставку оснастки для станков. Коммерческое предложение необходимо направить на электронную почту до 17:00 по Московскому времени 23.01.2026 г."
         self.assertIn("истёк срок",classify(old.replace("23.01.2026","23.01.2000")))
