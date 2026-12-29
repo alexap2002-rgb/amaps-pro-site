@@ -17,16 +17,18 @@ final class Visuals {
  static GradientDrawable surface(MainActivity a,int color,int stroke,int radius){GradientDrawable d=a.bg(color,radius);if(stroke!=0)d.setStroke(a.dp(1),stroke);return d;}
  static void ripple(MainActivity a,View v,android.graphics.drawable.Drawable background){v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55e6c47b),background,null));v.setClickable(true);v.setFocusable(true);}
  // Shared embossed controls. Rim, shadow and face are drawn inside bounds, so sizes never change on press.
- static void metalButton(MainActivity a,View v,boolean gold,int radius){
+ static void metalButton(MainActivity a,View v,boolean gold,int radius){applyMetal(a,v,gold,radius,false);}
+ static void headerButton(MainActivity a,View v,int radius){applyMetal(a,v,true,radius,true);}
+ private static void applyMetal(MainActivity a,View v,boolean gold,int radius,boolean graphite){
   StateListDrawable states=new StateListDrawable();
-  states.addState(new int[]{android.R.attr.state_pressed},new MetalFace(a,gold,radius,true));
-  states.addState(new int[]{android.R.attr.state_focused},new MetalFace(a,gold,radius,true));
-  states.addState(new int[]{},new MetalFace(a,gold,radius,false));
+  states.addState(new int[]{android.R.attr.state_pressed},new MetalFace(a,gold,radius,true,graphite));
+  states.addState(new int[]{android.R.attr.state_focused},new MetalFace(a,gold,radius,true,graphite));
+  states.addState(new int[]{},new MetalFace(a,gold,radius,false,graphite));
   v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x24f8d78e),states,null));keepColors(v);v.setClickable(true);v.setFocusable(true);
  }
  static final class MetalFace extends Drawable {
-  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final float d,radius;final boolean gold,pressed;int opacity=255;ColorFilter filter;
-  MetalFace(MainActivity a,boolean g,int r,boolean down){d=a.getResources().getDisplayMetrics().density;radius=r*d;gold=g;pressed=down;}
+  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final float d,radius;final boolean gold,pressed,graphite;int opacity=255;ColorFilter filter;
+  MetalFace(MainActivity a,boolean g,int r,boolean down,boolean dark){graphite=dark;d=a.getResources().getDisplayMetrics().density;radius=r*d;gold=g;pressed=down;}
   void solid(Canvas c,RectF r,float rad,int color){p.setShader(null);p.setColor(color);p.setAlpha(opacity);p.setColorFilter(filter);c.drawRoundRect(r,rad,rad,p);}
   void grad(Canvas c,RectF r,float rad,int[] colors,float[] at){p.setColor(0xffffffff);p.setAlpha(opacity);p.setColorFilter(filter);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,colors,at,Shader.TileMode.CLAMP));c.drawRoundRect(r,rad,rad,p);p.setShader(null);}
   @Override public void draw(Canvas c){Rect b=getBounds();if(b.width()<8*d||b.height()<8*d)return;float shift=pressed?d:0;
@@ -38,6 +40,7 @@ final class Visuals {
    solid(c,inner,Math.max(d,radius-2*d),gold?0xff73501f:0xff535759);
    inner.inset(.8f*d,.8f*d);
    int[] face=pressed?(gold?new int[]{0xff554221,0xff3d2e16,0xff201a11}:new int[]{0xff4b4d50,0xff313336,0xff202123}):(gold?new int[]{0xff40311e,0xff211d18,0xff302518}:new int[]{0xff414345,0xff232526,0xff1a1b1d});
+   if(graphite)face=pressed?new int[]{0xff303135,0xff1d1e20,0xff111213}:new int[]{0xff343537,0xff171819,0xff111213};
    grad(c,inner,Math.max(d,radius-3*d),face,new float[]{0f,.48f,1f});
   }
   @Override public void setAlpha(int a){opacity=a;invalidateSelf();}
