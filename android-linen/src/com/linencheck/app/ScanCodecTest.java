@@ -5,9 +5,9 @@ import java.util.*;
 public class ScanCodecTest {
  static int n;static void check(boolean ok){if(!ok)throw new AssertionError("case "+n);n++;}
  static void roundTrip(ScanCodec codec,String value,BarcodeFormat format,int w,int h)throws Exception{
-  BitMatrix m=new MultiFormatWriter().encode(value,format,w,h);int width=m.getWidth(),height=m.getHeight();byte[] image=new byte[width*height];for(int y=0;y<height;y++)for(int x=0;x<width;x++)image[y*width+x]=(byte)(m.get(x,y)?0:255);
-  Result r=codec.decode(image,width,height);check(r.getText().equals(value)&&r.getBarcodeFormat()==format);
-  Result rotated=codec.decode(ScanCodec.rotate(image,width,height),height,width);check(rotated.getText().equals(value)&&rotated.getBarcodeFormat()==format);
+  BitMatrix m=new MultiFormatWriter().encode(value,format,w,h);int pad=24,width=m.getWidth()+pad*2,height=m.getHeight()+pad*2;byte[] image=new byte[width*height];Arrays.fill(image,(byte)255);for(int y=0;y<m.getHeight();y++)for(int x=0;x<m.getWidth();x++)image[(y+pad)*width+x+pad]=(byte)(m.get(x,y)?0:255);
+  System.out.println("Testing "+format+" landscape");Result r=codec.decode(image,width,height);check(r.getText().equals(value)&&r.getBarcodeFormat()==format);
+  System.out.println("Testing "+format+" rotated");Result rotated=codec.decode(ScanCodec.rotate(image,width,height),height,width);check(rotated.getText().equals(value)&&rotated.getBarcodeFormat()==format);
  }
  public static void main(String[] args)throws Exception{
   ScanCodec codec=new ScanCodec();
