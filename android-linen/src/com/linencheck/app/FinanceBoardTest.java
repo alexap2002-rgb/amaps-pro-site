@@ -25,6 +25,7 @@ public class FinanceBoardTest{
  check(!FlowMath.validLimitKey("limit:2026-12:"));
  for(String key:new String[]{"fc_after_bills","fc_bill_reserve","fc_forecast_note","fc_forecast_shortfall","fc_forecast_error","fc_view_bills","fc_cat_limit","fc_cat_limits","fc_spent_of_limit","fc_change_limit","fc_limits_hint","fc_recent","fc_recent_hint","fc_save_plan","fc_save_expense","fc_erase","fc_decimal"})for(String lang:LocaleText.CODES)check(!LocaleText.tr(lang,key).equals(key)&&!LocaleText.tr(lang,key).isEmpty());
  for(String lang:LocaleText.CODES){String label=LocaleText.tr(lang,"p_note");check(!label.equals("p_note")&&!label.contains("\n")&&label.length()<=7);}
+ for(String key:new String[]{"nav_expense","nav_income","nav_scan","nav_meter","nav_ops","nav_payments","nav_analytics","nav_profile","fc_home_note","fc_next_payment","scan_title","fc_edit_category","fc_scan_saved","fc_scan_category","fc_scan_local","fc_done","fc_barcode","fc_barcode_found","fc_barcode_no_price"})for(String lang:LocaleText.CODES)check(!LocaleText.tr(lang,key).equals(key)&&!LocaleText.tr(lang,key).isEmpty());
  check(PlanData.valid(-1)==0);check(PlanData.valid(10)==0);check(PlanData.valid(3)==3);
  for(String key:PlanData.KEYS)for(String lang:LocaleText.CODES)check(!LocaleText.tr(lang,key).equals(key));
  char[] pass="test-password-123".toCharArray();byte[] raw="journal 100 ₽".getBytes(StandardCharsets.UTF_8);byte[] enc=BackupCrypto.encrypt(raw,pass);
