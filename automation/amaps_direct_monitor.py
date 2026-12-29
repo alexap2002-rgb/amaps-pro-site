@@ -499,6 +499,10 @@ def totals(sources):
     return {k:len({c["content_sha256"] for s in sources for c in s["checks"]
                    if c.get("stream")==k}) for k in ("А","Б")}
 
+def candidate_source_ids(sources):
+    return {k:[s["source"] for s in sources if any(c.get("stream")==k for c in s["checks"])]
+            for k in ("А","Б")}
+
 def deadline_dates(text):
     dates = []
     for m in DEADLINE.finditer(text):
@@ -662,6 +666,10 @@ def check_source(key, seed, fetch, previous, current, fetch_document=None):
         # Public repository: no deal URL, text, contact, documents, or private data in artifacts.
         route_id = digest(url)
         row["route_sha256"] = route_id
+        prior = previous.get(route_id, {})
+        # Keep only hashes and timestamps. Failed pages also rotate, so one
+        # broken branch cannot monopolize the bounded page budget.
+        current[route_id] = dict(prior, last_attempt_utc=row["checked_utc"])
         try:
             fetched = fetch(url)
             h, effective = fetched if isinstance(fetched, tuple) else (fetched, url)
@@ -673,17 +681,16 @@ def check_source(key, seed, fetch, previous, current, fetch_document=None):
             if len(text)<120 or text.count("\ufffd")>10 or re.search(r"captcha|access denied|проверка браузера",text[:250],re.I):
                 raise ValueError("содержание не распознано")
             sha = digest(text)
-            prior = previous.get(route_id, {})
             first = prior.get("first_seen_utc", row["checked_utc"])
-            changed_now = bool(prior) and prior.get("sha256") != sha
+            changed_now = bool(prior.get("sha256")) and prior["sha256"] != sha
             decision = classify(text)
             row["stream"] = stream(text) if decision.startswith("сигнал:") else None
-            current[route_id] = {"sha256":sha,"first_seen_utc":first,"last_success_utc":row["checked_utc"]}
+            current[route_id] = {"sha256":sha,"first_seen_utc":first,"last_success_utc":row["checked_utc"],"last_attempt_utc":row["checked_utc"]}
             row.update(status="прочитано",content_sha256=sha,first_seen_utc=first,changed=changed_now,decision=decision)
             successes += 1
             if decision.startswith("сигнал:"):
                 signal_count += 1
-                changed += int(not prior or changed_now)
+                changed += int(not prior.get("sha256") or changed_now)
             # Keep document discovery separate from verified reading or demand.
             row["linked_documents"]=len(document_links(effective,page))
             if decision.startswith("сигнал:"):
@@ -691,7 +698,7 @@ def check_source(key, seed, fetch, previous, current, fetch_document=None):
                 row["commercial_admission"]=False
                 if fetch_document is not None:
                     _,row["document_checks"]=check_documents(effective,page,fetch_document)
-                    row["documents_pending"]=max(0,row["linked_documents"]-len(row["document_checks"]))
+                    row["documents_pending"]=max(0,row["linked_documents"]-sum("sha256" in d for d in row["document_checks"]))
                 else:
                     row["document_checks"]=[]
                     row["documents_pending"]=row["linked_documents"]
@@ -700,13 +707,14 @@ def check_source(key, seed, fetch, previous, current, fetch_document=None):
             context = bool(PROC.search(urllib.parse.urlsplit(effective).path))
             row["procurement_route"] = context
             links = route_links(effective,page,context)
-            for link in reversed(links[:MAX_PAGES]):
-                if link not in visited:
-                    if link in queue:
-                        queue.remove(link)
-                    queue.insert(0, link)
+            # Re-discover links rather than storing raw procurement URLs.
+            # Unvisited/oldest attempts win; current link rank breaks ties.
+            # Do not truncate links before rotation, or later links starve forever.
+            queue = list(dict.fromkeys(l for l in links + queue if l not in visited))
             if url == seed and root not in visited and root not in queue:
                 queue.append(root)
+            queue.sort(key=lambda l: previous.get(digest(l), {}).get("last_attempt_utc",
+                                    previous.get(digest(l), {}).get("last_success_utc", "")))
         except urllib.error.HTTPError as ex:
             row.update(status="Н/Д",error="HTTP "+str(ex.code))
             if ex.code in (403,429):
@@ -787,8 +795,9 @@ def run():
         "sources_read":successes,"sources_unread":len(failed),"unread_source_ids":failed,
         "pages_read":sum(s["pages_read"] for s in sources),
         "sources_with_budget_exhausted":sum(bool(s["budget_exhausted"]) for s in sources),
+        "budget_exhausted_source_ids":[s["source"] for s in sources if s["budget_exhausted"]],
         "procurement_pages_read":sum(c.get("procurement_route",False) for s in sources for c in s["checks"]),
-        "candidate_pages_by_stream":totals(sources),"coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
+        "candidate_pages_by_stream":totals(sources),"candidate_source_ids_by_stream":candidate_source_ids(sources),"coverage_complete":False,"confirmed_qualified_orders":0,"new_confirmed_orders":None,
         "qualification_complete":False,
         "documents_attempted":sum(len(c.get("document_checks",[])) for s in sources for c in s["checks"]),
         "documents_received":sum("sha256" in d for s in sources for c in s["checks"] for d in c.get("document_checks",[])),
@@ -1029,6 +1038,37 @@ class Tests(TestCase):
         self.assertIsNone(r["observed_signals"])
         self.assertIsNone(r["new_or_changed_observed_signals"])
         self.assertEqual(len(r["checks"]),1)
+    def test_rotation_reaches_later_links(self):
+        base="https://example.org/"
+        seen=[]
+        def fetch(url):
+            seen.append(url)
+            html="<p>"+("Публичная информация о компании. "*10)+"</p>"
+            if url==base:
+                html+="".join(f'<a href="/zakupki/{n:04d}">Закупки {n}</a>' for n in range(10))
+            return html
+        state={}
+        first=check_source("test",base,fetch,{},state)
+        first_seen=set(seen)
+        self.assertTrue(first["budget_exhausted"])
+        seen.clear()
+        second_state=dict(state)
+        check_source("test",base,fetch,state,second_state)
+        self.assertTrue(set(seen)-first_seen)
+        covered=first_seen | set(seen)
+        seen.clear()
+        check_source("test",base,fetch,second_state,{})
+        self.assertEqual(len(covered | set(seen)),11)
+
+    def test_unreceived_document_remains_pending(self):
+        html="<p>"+("Требуется изготовление валов по чертежам. "*5)+"</p><a href='/drawing.zip'>Чертежи</a>"
+        r=check_source("test","https://example.org/",lambda _:html,{}, {},lambda _:(b"<html>not a zip</html>","text/html"))
+        self.assertEqual(r["checks"][0]["documents_pending"],1)
+
+    def test_candidate_handoff_identifies_source(self):
+        sources=[{"source":"test","checks":[{"stream":"Б","content_sha256":"a","route_sha256":"b","documents_pending":1}]}]
+        self.assertEqual(candidate_source_ids(sources),{"А":[],"Б":["test"]})
+
     def test_counts(self):
         records=[{"checks":[{"stream":"А","content_sha256":"a"},{"stream":"А","content_sha256":"a"},{"stream":"Б","content_sha256":"b"},{}]}]
         self.assertEqual(totals(records),{"А":1,"Б":1})
