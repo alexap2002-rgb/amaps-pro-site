@@ -177,7 +177,7 @@ final class LocaleText {
  add("ui_duplicate_name","Название уже существует или недопустимо|Name already exists or is invalid|Nombre duplicado o inválido|Name doppelt oder ungültig|Nom déjà utilisé ou invalide|Nome duplicato o non valido|名称重复或无效");
  add("ui_personal_cat","Личные расходы|Personal spending|Gastos personales|Private Ausgaben|Dépenses personnelles|Spese personali|个人支出");
  add("ui_travel","Путешествия|Travel|Viajes|Reisen|Voyages|Viaggi|旅行");
- add("ui_obligations","Финансовые обязательства|Financial obligations|Obligaciones financieras|Finanzielle Verpflichtungen|Engagements financiers|Obblighi finanziari|财务义务");
+ add("ui_obligations","Финнагрузка|Obligations|Compromisos|Finanzlast|Charges|Impegni|财务负担");
  add("ui_restaurant","Рестораны|Restaurants|Restaurantes|Restaurants|Restaurants|Ristoranti|餐厅");
  add("ui_entertainment","Развлечения|Entertainment|Ocio|Unterhaltung|Loisirs|Intrattenimento|娱乐");
  add("ui_gift","Подарки|Gifts|Regalos|Geschenke|Cadeaux|Regali|礼物");
@@ -200,7 +200,12 @@ final class LocaleText {
  add("ui_internet","Интернет|Internet|Internet|Internet|Internet|Internet|互联网");
  add("ui_subscriptions","Подписки|Subscriptions|Suscripciones|Abos|Abonnements|Abbonamenti|订阅");
  add("ui_medicine","Лекарства|Medicine|Medicamentos|Medikamente|Médicaments|Farmaci|药品");
- add("ui_doctor","Врачи|Doctors|Médicos|Ärzte|Médecins|Medici|医生");
+ add("ui_doctor","Врач|Doctor|Médico|Arzt|Médecin|Medico|医生");
+ add("ui_gym","Спортзал|Gym|Gimnasio|Fitnessstudio|Salle de sport|Palestra|健身房");
+ add("ui_pool","Бассейн|Swimming pool|Piscina|Schwimmbad|Piscine|Piscina|游泳池");
+ add("ui_massage","Массаж|Massage|Masaje|Massage|Massage|Massaggio|按摩");
+ add("ui_sports_sections","Спортивные секции|Sports clubs|Clubes deportivos|Sportvereine|Clubs sportifs|Società sportive|运动俱乐部");
+ add("ui_medical_services","Медицинские услуги|Medical services|Servicios médicos|Medizinische Leistungen|Soins médicaux|Servizi medici|医疗服务");
  add("ui_dental","Стоматология|Dentist|Dentista|Zahnarzt|Dentiste|Dentista|牙科");
  add("ui_tests","Анализы|Lab tests|Análisis|Labortests|Analyses|Analisi|化验");
  add("ui_education","Образование|Education|Educación|Bildung|Éducation|Istruzione|教育");
@@ -357,7 +362,7 @@ final class LocaleText {
  add("Продукты","Продукты|Groceries|Alimentos|Lebensmittel|Courses|Alimentari|食品");
  add("Транспорт","Транспорт|Transport|Transporte|Verkehr|Transport|Trasporti|交通");
  add("Связь","Связь|Communications|Comunicaciones|Kommunikation|Télécoms|Comunicazioni|通讯");
- add("Здоровье","Здоровье|Health|Salud|Gesundheit|Santé|Salute|健康");
+ add("Здоровье","Здоровье и спорт|Health & sport|Salud y deporte|Gesundheit & Sport|Santé et sport|Salute e sport|健康与运动");
  add("Дом и семья","Дом и семья|Home and family|Hogar y familia|Haushalt und Familie|Maison et famille|Casa e famiglia|家庭");
  add("Скачать шаблон","Скачать шаблон|Save template|Guardar plantilla|Vorlage speichern|Enregistrer le modèle|Salva modello|保存模板");
  add("Оплачено (ручная отметка)","Оплачено (ручная отметка)|Paid (manual)|Pagado (manual)|Bezahlt (manuell)|Payé (manuel)|Pagato (manuale)|已付款（手动）");

@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
   LinearLayout hero=Visuals.hero(this,parent,0xff26282a,0xff3a3730);LinearLayout top=Visuals.row(this);TextView title=t("ui_month_spend",15,0xfff7e6bc,true);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));LinearLayout icon=Visuals.iconBadge(this,"wallet",WHITE,0xff494032,27);top.addView(icon,new LinearLayout.LayoutParams(dp(48),dp(48)));add(hero,top,0);
   add(hero,t(month,13,0xffd5c6a9,false),2);add(hero,t(money(z.total()),35,WHITE,true),9);
   Visuals.indicator(this,hero,z.paid,z.unpaid,0xffd4b16a,0xffffaf79);
-  LinearLayout metrics=Visuals.row(this);metrics.setGravity(Gravity.TOP);Visuals.metric(this,metrics,"ui_paid",money(z.paid),0xffbfe1ca,0xff263930);Visuals.metric(this,metrics,"ui_due",money(z.unpaid),0xffffb489,0xff3d2c23);add(hero,metrics,12);
+  LinearLayout metrics=Visuals.row(this);metrics.setGravity(Gravity.TOP);Visuals.metric(this,metrics,"ui_paid",money(z.paid),0xffbfe1ca,0xff263930,0xff77bc96);Visuals.metric(this,metrics,"ui_due",money(z.unpaid),0xffffb6ac,0xff3d2929,0xffe18579);add(hero,metrics,12);
   if(z.count==0)add(hero,t("ui_empty_month",14,0xfff7e6bc,false),12);
  }
  void home(){String month=YearMonth.now().toString();board.homeSummary(root,month);

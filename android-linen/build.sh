@@ -11,7 +11,7 @@ mkdir -p build/{test,classes,dex,lib} dist
 mvn -q dependency:copy -Dartifact=com.google.zxing:core:3.5.3 -DoutputDirectory="$PWD/build/lib"
 ZX="$PWD/build/lib/core-3.5.3.jar"
 test -s "$ZX"
-javac -encoding UTF-8 -source 8 -target 8 -classpath "$ZX" -d build/test src/com/linencheck/app/Audit.java src/com/linencheck/app/AuditTest.java src/com/linencheck/app/Finance.java src/com/linencheck/app/FinanceTest.java src/com/linencheck/app/Receipt.java src/com/linencheck/app/TariffCheck.java src/com/linencheck/app/ReceiptTest.java src/com/linencheck/app/MeterLogic.java src/com/linencheck/app/MeterTest.java src/com/linencheck/app/ChartMath.java src/com/linencheck/app/ChartTest.java src/com/linencheck/app/CategoryData.java src/com/linencheck/app/CategoryTest.java src/com/linencheck/app/LocaleText.java src/com/linencheck/app/PlanData.java src/com/linencheck/app/FlowMath.java src/com/linencheck/app/BackupCrypto.java src/com/linencheck/app/FinanceBoardTest.java src/com/linencheck/app/PaymentMath.java src/com/linencheck/app/PaymentTest.java src/com/linencheck/app/AddressData.java src/com/linencheck/app/AddressTest.java src/com/linencheck/app/ScanCodec.java src/com/linencheck/app/ScanCodecTest.java src/com/linencheck/app/HeaderLayout.java src/com/linencheck/app/HeaderLayoutTest.java
+javac -encoding UTF-8 -source 8 -target 8 -classpath "$ZX" -d build/test src/com/linencheck/app/Audit.java src/com/linencheck/app/AuditTest.java src/com/linencheck/app/Finance.java src/com/linencheck/app/FinanceTest.java src/com/linencheck/app/Receipt.java src/com/linencheck/app/TariffCheck.java src/com/linencheck/app/ReceiptTest.java src/com/linencheck/app/MeterLogic.java src/com/linencheck/app/MeterTest.java src/com/linencheck/app/ChartMath.java src/com/linencheck/app/ChartTest.java src/com/linencheck/app/CategoryData.java src/com/linencheck/app/CategoryTest.java src/com/linencheck/app/CategoryRowLayout.java src/com/linencheck/app/LocaleText.java src/com/linencheck/app/PlanData.java src/com/linencheck/app/FlowMath.java src/com/linencheck/app/BackupCrypto.java src/com/linencheck/app/FinanceBoardTest.java src/com/linencheck/app/PaymentMath.java src/com/linencheck/app/PaymentTest.java src/com/linencheck/app/AddressData.java src/com/linencheck/app/AddressTest.java src/com/linencheck/app/ScanCodec.java src/com/linencheck/app/ScanCodecTest.java src/com/linencheck/app/HeaderLayout.java src/com/linencheck/app/HeaderLayoutTest.java
 java -cp build/test com.linencheck.app.AuditTest | tee dist/test-result.txt
 java -cp build/test com.linencheck.app.FinanceTest | tee -a dist/test-result.txt
 java -cp build/test com.linencheck.app.ReceiptTest | tee -a dist/test-result.txt
@@ -35,13 +35,13 @@ if [[ -n "${FINCONTROL_KEYSTORE_B64:-}" || -n "${FINCONTROL_KEYSTORE_PASS:-}" ||
   umask 077
   printf '%s' "$FINCONTROL_KEYSTORE_B64" | base64 -d > build/pilot.jks
   trap 'rm -f build/pilot.jks' EXIT
-  "$BT/apksigner" sign --ks build/pilot.jks --ks-key-alias pilot --ks-pass env:FINCONTROL_KEYSTORE_PASS --key-pass env:FINCONTROL_KEY_PASS --out dist/FinControl-0.9.9-pilot.apk build/aligned.apk
+  "$BT/apksigner" sign --ks build/pilot.jks --ks-key-alias pilot --ks-pass env:FINCONTROL_KEYSTORE_PASS --key-pass env:FINCONTROL_KEY_PASS --out dist/FinControl-0.9.10-pilot.apk build/aligned.apk
   echo "Project signing key configured" > dist/signing-mode.txt
 else
   keytool -genkeypair -keystore build/pilot.jks -storepass android -keypass android -alias pilot -keyalg RSA -keysize 2048 -validity 365 -dname "CN=LinenCheck Test Build" -noprompt
-  "$BT/apksigner" sign --ks build/pilot.jks --ks-pass pass:android --key-pass pass:android --out dist/FinControl-0.9.9-pilot.apk build/aligned.apk
+  "$BT/apksigner" sign --ks build/pilot.jks --ks-pass pass:android --key-pass pass:android --out dist/FinControl-0.9.10-pilot.apk build/aligned.apk
   echo "Temporary pilot signing key; no in-place update from prior pilot" > dist/signing-mode.txt
 fi
-"$BT/apksigner" verify --verbose --print-certs dist/FinControl-0.9.9-pilot.apk | tee dist/signature.txt
-"$BT/aapt2" dump badging dist/FinControl-0.9.9-pilot.apk | tee dist/manifest.txt
-sha256sum dist/FinControl-0.9.9-pilot.apk | tee dist/SHA256.txt
+"$BT/apksigner" verify --verbose --print-certs dist/FinControl-0.9.10-pilot.apk | tee dist/signature.txt
+"$BT/aapt2" dump badging dist/FinControl-0.9.10-pilot.apk | tee dist/manifest.txt
+sha256sum dist/FinControl-0.9.10-pilot.apk | tee dist/SHA256.txt

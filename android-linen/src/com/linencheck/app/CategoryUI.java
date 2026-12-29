@@ -42,17 +42,43 @@ final class CategoryUI {
  LinearLayout f=a.col();f.setPadding(a.dp(20),a.dp(8),a.dp(20),a.dp(8));a.add(f,name,0);
  AlertDialog d=new AlertDialog.Builder(a).setTitle(a.tr(group==null?"ui_add_category":"ui_add_own")).setView(a.formScroll(f)).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
  d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{if(!addName(group,name.getText().toString()))throw new IllegalArgumentException();d.dismiss();done.run();}catch(Exception e){name.setError(a.tr("ui_duplicate_name"));}}));d.show();d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
- LinearLayout item(String parent,String key,String right,Runnable open,int level){
-   LinearLayout r=Visuals.row(a);r.setPadding(a.dp(level==0?10:17),a.dp(10),a.dp(10),a.dp(10));r.setMinimumHeight(a.dp(50));Visuals.metalButton(a,r,level==0,12);r.setOnClickListener(v->open.run());
-   TextView i=a.t(icon(key),22,MainActivity.INK,false);i.setGravity(Gravity.CENTER);r.addView(i,new LinearLayout.LayoutParams(a.dp(38),-2));
-   TextView t=a.t(label(parent,key),level==0?17:15,MainActivity.INK,level==0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
-   TextView arrow=a.t(right,16,MainActivity.MUTED,false);arrow.setGravity(Gravity.END);r.addView(arrow,new LinearLayout.LayoutParams(0,-2,1));return r;
+ LinearLayout item(String parent,String key,String amount,String mark,Runnable open,int level){
+   return new CategoryRow(parent,key,amount,mark,open,level);
+ }
+ final class CategoryRow extends LinearLayout {
+   final TextView name,price,marker;final View image;final LayoutParams iLp,nLp,pLp,mLp;
+   final float density;final boolean hasAmount;final int preferred;
+   CategoryRow(String parent,String key,String amount,String mark,Runnable open,int level){
+    super(a);density=getResources().getDisplayMetrics().density;preferred=level==0?17:15;hasAmount=!amount.isEmpty();
+    setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);setPadding(a.dp(10),a.dp(7),a.dp(10),a.dp(7));
+    Visuals.metalButton(a,this,level==0,12);setOnClickListener(v->open.run());setContentDescription(label(parent,key)+(hasAmount?", "+amount:""));
+    String drawn=CategoryData.drawnIcon(key);
+    if(!drawn.isEmpty())image=new Visuals.Glyph(a,drawn,0xffecd095);
+    else {TextView emoji=a.t(icon(key),22,MainActivity.INK,false);emoji.setGravity(Gravity.CENTER);if(!emoji.getPaint().hasGlyph(icon(key)))emoji.setText("📌");image=emoji;}
+    image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);iLp=new LayoutParams(a.dp(32),a.dp(32));addView(image,iLp);
+    name=a.t(label(parent,key),preferred,MainActivity.INK,level==0);oneLine(name);name.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+    name.setEllipsize(android.text.TextUtils.TruncateAt.END);nLp=new LayoutParams(0,a.dp(38),1);addView(name,nLp);
+    price=a.t(amount,16,MainActivity.MUTED,false);oneLine(price);price.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);pLp=new LayoutParams(a.dp(68),a.dp(38));if(hasAmount)addView(price,pLp);
+    marker=a.t(mark,16,MainActivity.MUTED,false);oneLine(marker);marker.setGravity(Gravity.CENTER);mLp=new LayoutParams(a.dp(16),a.dp(38));addView(marker,mLp);
+   }
+   void oneLine(TextView text){text.setSingleLine(true);text.setMaxLines(1);text.setHorizontallyScrolling(false);text.setIncludeFontPadding(false);text.setLineSpacing(0,1);text.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);}
+   float sp(int size){return android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,size,getResources().getDisplayMetrics());}
+   android.graphics.Paint measure(TextView v,int size){android.graphics.Paint p=new android.graphics.Paint(v.getPaint());p.setTextSize(sp(size));return p;}
+   void fit(TextView v,int size,int actual,boolean ellipsis){android.graphics.Paint p=measure(v,size);float width=p.measureText(v.getText().toString());float desired=width>actual&&width>0?sp(size)*Math.max(1,actual)/width:sp(size);if(ellipsis)desired=Math.max(sp(11),desired);v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,desired);}
+   @Override protected void onMeasure(int ws,int hs){
+    int inner=Math.max(1,MeasureSpec.getSize(ws)-getPaddingLeft()-getPaddingRight());android.graphics.Paint p=measure(price,16);android.graphics.Paint.FontMetrics f=measure(name,17).getFontMetrics();
+    CategoryRowLayout g=new CategoryRowLayout(Math.round(inner/density),hasAmount,p.measureText(price.getText().toString())/density,(f.bottom-f.top)/density);
+    iLp.width=a.dp(g.icon);iLp.height=a.dp(32);iLp.rightMargin=a.dp(g.gap);mLp.width=a.dp(g.marker);mLp.height=a.dp(g.height);mLp.leftMargin=a.dp(g.gap);
+    pLp.width=a.dp(g.amount);pLp.height=a.dp(g.height);pLp.leftMargin=a.dp(g.gap);nLp.height=a.dp(g.height);
+    fit(name,preferred,a.dp(g.label)-2,true);if(hasAmount)fit(price,16,a.dp(g.amount)-2,false);fit(marker,16,a.dp(g.marker)-1,false);
+    super.onMeasure(ws,hs);
+   }
  }
  void render(LinearLayout parent){LinearLayout c=a.card(parent,MainActivity.WHITE);a.add(c,a.t("ui_categories_title",21,MainActivity.INK,true),0);a.add(c,a.t("ui_edit_hint",13,MainActivity.MUTED,false),5);
  for(String g:groups()){LinearLayout body=a.col();body.setVisibility(View.GONE);
-   LinearLayout head=item(null,g,mode==MainActivity.PERSONAL?a.money(total(g,null))+"  ⌄":"⌄",()->body.setVisibility(body.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE),0);
+   LinearLayout head=item(null,g,mode==MainActivity.PERSONAL?a.money(total(g,null)):"","⌄",()->body.setVisibility(body.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE),0);
    head.setOnLongClickListener(v->{edit(null,g,()->a.show(mode));return true;});a.add(c,head,7);a.add(c,body,0);
-   Runnable[] refresh=new Runnable[1];refresh[0]=()->{body.removeAllViews();for(String sub:subs(g)){LinearLayout child=item(g,sub,mode==MainActivity.PERSONAL?a.money(total(g,sub))+"  ›":"＋",()->{if(mode==MainActivity.PERSONAL)detail(g,sub);else a.expenseDialog(mode,g,sub);},1);child.setOnLongClickListener(v->{edit(g,sub,refresh[0]);return true;});a.add(body,child,1);}
+   Runnable[] refresh=new Runnable[1];refresh[0]=()->{body.removeAllViews();for(String sub:subs(g)){LinearLayout child=item(g,sub,mode==MainActivity.PERSONAL?a.money(total(g,sub)):"",mode==MainActivity.PERSONAL?"›":"＋",()->{if(mode==MainActivity.PERSONAL)detail(g,sub);else a.expenseDialog(mode,g,sub);},1);child.setOnLongClickListener(v->{edit(g,sub,refresh[0]);return true;});a.add(body,child,1);}
    a.add(body,a.button("ui_add_own",()->addDialog(g,refresh[0]),false),4);
    a.add(body,a.button("ui_add_expense",()->a.expenseDialog(mode,g,""),false),4);};refresh[0].run();}
  a.add(c,a.button("ui_add_category",()->addDialog(null,()->a.show(mode)),false),9);a.add(c,a.button("ui_restore",this::restore,false),5);
