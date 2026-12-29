@@ -89,7 +89,7 @@ final class LocaleText {
  add("p_title","Будущие платежи|Planned payments|Pagos previstos|Geplante Zahlungen|Paiements prévus|Pagamenti previsti|计划付款");
  add("p_hint","Связь, ЖКХ, подписки и другие счета. В расходах появятся после отметки об оплате.|Bills and subscriptions. Counted as expenses only when marked paid.|Facturas y suscripciones. Solo serán gastos al marcar pagado.|Rechnungen und Abos. Erst nach Zahlungsmarkierung als Ausgaben.|Factures et abonnements. Dépenses seulement après indication du paiement.|Bollette e abbonamenti. Spese solo dopo la conferma del pagamento.|账单和订阅，标记已付款后计入支出。");
  add("p_new","Запланировать платёж|Add payment|Añadir pago|Zahlung hinzufügen|Ajouter un paiement|Aggiungi pagamento|添加付款");
- add("p_note","Название (необязательно)|Name (optional)|Nombre (opcional)|Name (optional)|Nom (facultatif)|Nome (facoltativo)|名称（可选）");
+ add("p_note","Заметка|Note|Nota|Notiz|Note|Nota|备注");
  add("p_once","Один раз|Once|Una vez|Einmalig|Une fois|Una volta|一次");
  add("p_weekly","Каждую неделю|Weekly|Semanal|Wöchentlich|Chaque semaine|Ogni settimana|每周");
  add("p_monthly","Каждый месяц|Monthly|Mensual|Monatlich|Chaque mois|Ogni mese|每月");
