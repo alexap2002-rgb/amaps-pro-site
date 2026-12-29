@@ -43,7 +43,7 @@ final class CategoryUI {
  AlertDialog d=new AlertDialog.Builder(a).setTitle(a.tr(group==null?"ui_add_category":"ui_add_own")).setView(a.formScroll(f)).setNegativeButton(a.tr("cancel"),null).setPositiveButton(a.tr("save"),null).create();
  d.setOnShowListener(v->d.getButton(-1).setOnClickListener(w->{try{if(!addName(group,name.getText().toString()))throw new IllegalArgumentException();d.dismiss();done.run();}catch(Exception e){name.setError(a.tr("ui_duplicate_name"));}}));d.show();d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);}
  LinearLayout item(String parent,String key,String right,Runnable open,int level){
-   LinearLayout r=Visuals.row(a);r.setPadding(a.dp(level==0?10:17),a.dp(10),a.dp(10),a.dp(10));r.setMinimumHeight(a.dp(50));Visuals.ripple(a,r,a.bg(level==0?0xff292a2b:MainActivity.SURFACE,12));r.setOnClickListener(v->open.run());
+   LinearLayout r=Visuals.row(a);r.setPadding(a.dp(level==0?10:17),a.dp(10),a.dp(10),a.dp(10));r.setMinimumHeight(a.dp(50));Visuals.metalButton(a,r,level==0,12);r.setOnClickListener(v->open.run());
    TextView i=a.t(icon(key),22,MainActivity.INK,false);i.setGravity(Gravity.CENTER);r.addView(i,new LinearLayout.LayoutParams(a.dp(38),-2));
    TextView t=a.t(label(parent,key),level==0?17:15,MainActivity.INK,level==0);r.addView(t,new LinearLayout.LayoutParams(0,-2,1));
    TextView arrow=a.t(right,16,MainActivity.MUTED,false);arrow.setGravity(Gravity.END);r.addView(arrow,new LinearLayout.LayoutParams(0,-2,1));return r;

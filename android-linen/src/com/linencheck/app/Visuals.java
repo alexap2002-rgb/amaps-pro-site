@@ -16,6 +16,35 @@ final class Visuals {
  static GradientDrawable gradient(MainActivity a,int start,int end,int radius) {GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{start,end});d.setCornerRadius(a.dp(radius));return d;}
  static GradientDrawable surface(MainActivity a,int color,int stroke,int radius){GradientDrawable d=a.bg(color,radius);if(stroke!=0)d.setStroke(a.dp(1),stroke);return d;}
  static void ripple(MainActivity a,View v,android.graphics.drawable.Drawable background){v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x55e6c47b),background,null));v.setClickable(true);v.setFocusable(true);}
+ // Shared embossed controls. Rim, shadow and face are drawn inside bounds, so sizes never change on press.
+ static void metalButton(MainActivity a,View v,boolean gold,int radius){
+  StateListDrawable states=new StateListDrawable();
+  states.addState(new int[]{android.R.attr.state_pressed},new MetalFace(a,gold,radius,true));
+  states.addState(new int[]{android.R.attr.state_focused},new MetalFace(a,gold,radius,true));
+  states.addState(new int[]{},new MetalFace(a,gold,radius,false));
+  v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x24f8d78e),states,null));v.setClickable(true);v.setFocusable(true);
+ }
+ static final class MetalFace extends Drawable {
+  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final float d,radius;final boolean gold,pressed;int opacity=255;ColorFilter filter;
+  MetalFace(MainActivity a,boolean g,int r,boolean down){d=a.getResources().getDisplayMetrics().density;radius=r*d;gold=g;pressed=down;}
+  void solid(Canvas c,RectF r,float rad,int color){p.setShader(null);p.setColor(color);p.setAlpha(opacity);p.setColorFilter(filter);c.drawRoundRect(r,rad,rad,p);}
+  void grad(Canvas c,RectF r,float rad,int[] colors,float[] at){p.setColor(0xffffffff);p.setAlpha(opacity);p.setColorFilter(filter);p.setShader(new LinearGradient(r.left,r.top,r.left,r.bottom,colors,at,Shader.TileMode.CLAMP));c.drawRoundRect(r,rad,rad,p);p.setShader(null);}
+  @Override public void draw(Canvas c){Rect b=getBounds();if(b.width()<8*d||b.height()<8*d)return;float shift=pressed?d:0;
+   RectF shadow=new RectF(b.left+d,b.top+2*d,b.right-d,b.bottom-d);solid(c,shadow,radius,0xff0c0d0e);
+   RectF rim=new RectF(b.left+d,b.top+d+shift,b.right-d,b.bottom-3*d+shift);
+   int[] metal=gold?new int[]{0xffffe4a0,0xffc28d3d,0xff8a5a20,0xffedc477,0xff9b6829}:new int[]{0xffd0d2d3,0xff777b7e,0xff45494b,0xff9c9fa0,0xff515356};
+   grad(c,rim,radius,metal,new float[]{0f,.23f,.58f,.88f,1f});
+   RectF inner=new RectF(rim);inner.inset(2*d,2*d);
+   solid(c,inner,Math.max(d,radius-2*d),gold?0xff73501f:0xff535759);
+   inner.inset(.8f*d,.8f*d);
+   int[] face=pressed?(gold?new int[]{0xff554221,0xff3d2e16,0xff201a11}:new int[]{0xff4b4d50,0xff313336,0xff202123}):(gold?new int[]{0xff40311e,0xff211d18,0xff302518}:new int[]{0xff414345,0xff232526,0xff1a1b1d});
+   grad(c,inner,Math.max(d,radius-3*d),face,new float[]{0f,.48f,1f});
+  }
+  @Override public void setAlpha(int a){opacity=a;invalidateSelf();}
+  @Override public void setColorFilter(ColorFilter f){filter=f;invalidateSelf();}
+  @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  @Override public void getOutline(Outline o){Rect b=getBounds();if(!b.isEmpty())o.setRoundRect(b,radius);}
+ }
  static LinearLayout row(MainActivity a){LinearLayout r=new LinearLayout(a);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
  static void weight(MainActivity a,LinearLayout row,View v,int gap){boolean vertical=a.getResources().getConfiguration().screenWidthDp<360||a.getResources().getConfiguration().fontScale>1.2f;if(vertical)row.setOrientation(LinearLayout.VERTICAL);LinearLayout.LayoutParams lp=vertical?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-1,1);if(vertical)lp.topMargin=a.dp(gap);else lp.leftMargin=a.dp(gap);row.addView(v,lp);}
  static TextView label(MainActivity a,String s,int size,int color,boolean bold){return a.t(s,size,color,bold);}
@@ -25,10 +54,10 @@ final class Visuals {
  static LinearLayout hero(MainActivity a,LinearLayout parent,int start,int end){LinearLayout c=a.col();c.setPadding(a.dp(20),a.dp(20),a.dp(20),a.dp(20));GradientDrawable g=gradient(a,start,end,25);g.setStroke(a.dp(1),0xff77603d);c.setBackground(g);a.add(parent,c,12);return c;}
  static void actionPair(MainActivity a,LinearLayout parent,String first,String firstIcon,Runnable one,String second,String secondIcon,Runnable two){LinearLayout r=row(a);r.setGravity(Gravity.TOP);LinearLayout x=actionTile(a,first,firstIcon,TEAL,MINT,one),y=actionTile(a,second,secondIcon,PLUM,LILAC,two);weight(a,r,x,0);weight(a,r,y,10);a.add(parent,r,12);}
  static LinearLayout actionTile(MainActivity a,String title,String kind,int fg,int pale,Runnable onClick){
- LinearLayout tile=a.col();tile.setPadding(a.dp(14),a.dp(14),a.dp(14),a.dp(14));tile.setMinimumHeight(a.dp(114));
- ripple(a,tile,surface(a,MainActivity.SURFACE,MainActivity.BORDER,20));tile.setOnClickListener(v->onClick.run());tile.setContentDescription(a.tr(title));
- LinearLayout icon=iconBadge(a,kind,MainActivity.GOLD,0xff3b3427,26);tile.addView(icon,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));a.add(tile,a.t(title,16,MainActivity.INK,true),10);return tile;}
- static void section(MainActivity a,LinearLayout parent,String title,String detail,String icon,int color,int pale,Runnable open){LinearLayout card=row(a);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(a.dp(15),a.dp(15),a.dp(15),a.dp(15));ripple(a,card,surface(a,MainActivity.SURFACE,MainActivity.BORDER,20));card.setOnClickListener(v->open.run());iconIn(a,card,icon,color,pale);LinearLayout text=a.col();LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,-2,1);l.leftMargin=a.dp(13);l.rightMargin=a.dp(10);card.addView(text,l);a.add(text,a.t(title,20,MainActivity.INK,true),0);a.add(text,a.t(detail,14,MainActivity.MUTED,false),5);card.addView(new Glyph(a,"chevron",color),new LinearLayout.LayoutParams(a.dp(19),a.dp(19)));a.add(parent,card,10);}
+ LinearLayout tile=a.col();tile.setPadding(a.dp(14),a.dp(14),a.dp(14),a.dp(14));tile.setMinimumHeight(a.dp(114));tile.setGravity(Gravity.CENTER_HORIZONTAL);
+ metalButton(a,tile,true,16);tile.setOnClickListener(v->onClick.run());tile.setContentDescription(a.tr(title));
+ LinearLayout icon=iconBadge(a,kind,MainActivity.GOLD,0xff3b3427,26);tile.addView(icon,new LinearLayout.LayoutParams(a.dp(44),a.dp(44)));TextView titleView=a.t(title,16,MainActivity.INK,true);titleView.setGravity(Gravity.CENTER);titleView.setShadowLayer(a.dp(1),0,a.dp(1),0xff08090a);a.add(tile,titleView,10);return tile;}
+ static void section(MainActivity a,LinearLayout parent,String title,String detail,String icon,int color,int pale,Runnable open){LinearLayout card=row(a);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(a.dp(15),a.dp(15),a.dp(15),a.dp(15));metalButton(a,card,true,16);card.setOnClickListener(v->open.run());iconIn(a,card,icon,color,pale);LinearLayout text=a.col();LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,-2,1);l.leftMargin=a.dp(13);l.rightMargin=a.dp(10);card.addView(text,l);a.add(text,a.t(title,20,MainActivity.INK,true),0);a.add(text,a.t(detail,14,MainActivity.MUTED,false),5);card.addView(new Glyph(a,"chevron",color),new LinearLayout.LayoutParams(a.dp(19),a.dp(19)));a.add(parent,card,10);}
  static void metric(MainActivity a,LinearLayout parent,String title,String value,int color,int bg){LinearLayout c=a.col();c.setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12));c.setBackground(a.bg(bg,16));a.add(c,a.t(title,13,color,true),0);a.add(c,a.t(value,19,color,true),5);weight(a,parent,c,parent.getChildCount()==0?0:8);}
  static void indicator(MainActivity a,LinearLayout parent,BigDecimal first,BigDecimal second,int firstColor,int secondColor){Segments v=new Segments(a,new BigDecimal[]{first,second},new int[]{firstColor,secondColor});LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,a.dp(10));lp.topMargin=a.dp(12);parent.addView(v,lp);v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
  static void donut(MainActivity a,LinearLayout parent,BigDecimal[] values,int[] colors,String center,String subtitle){FrameLayout f=new FrameLayout(a);Ring r=new Ring(a,values,colors);f.addView(r,new FrameLayout.LayoutParams(-1,-1));LinearLayout inside=a.col();inside.setGravity(Gravity.CENTER);TextView number=a.t(center,24,MainActivity.INK,true);number.setGravity(Gravity.CENTER);number.setMaxLines(2);number.setAutoSizeTextTypeUniformWithConfiguration(12,24,1,android.util.TypedValue.COMPLEX_UNIT_SP);inside.addView(number,new LinearLayout.LayoutParams(-1,a.dp(58)));TextView sub=a.t(subtitle,13,MainActivity.MUTED,false);sub.setGravity(Gravity.CENTER);inside.addView(sub,new LinearLayout.LayoutParams(-1,-2));FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(a.dp(130),-2,Gravity.CENTER);f.addView(inside,ip);LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(-1,a.dp(200));fp.topMargin=a.dp(10);parent.addView(f,fp);r.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
