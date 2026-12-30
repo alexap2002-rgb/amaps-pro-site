@@ -319,6 +319,11 @@ SOURCES = (
     ("pilot-298", "https://dormashina.ru/"),
     ("pilot-299", "https://aeq.by/"),
     ("pilot-300", "https://zgm.kz/"),
+    ("pilot-301", "https://merapribor.ru/contacts/"),
+    ("pilot-302", "https://elhart.ru/contacts.html"),
+    ("pilot-303", "https://sensor-automatic.ru/contacts/"),
+    ("pilot-304", "https://ksspbelt.ru/kontakty/"),
+    ("pilot-305", "https://telestacker.ru/kontakty"),
 )
 UA = "AMAPS-DirectDemandMonitor/1.0"
 DETAIL_QUERY = re.compile(r"^(?:id|page|p|item|tender(?:_?id)?|order(?:_?id)?|purchase(?:_?id)?|notice(?:_?id)?|lot(?:_?id)?|news(?:_?id)?|ELEMENT_ID|section(?:_?id)?)$", re.I)
@@ -868,12 +873,12 @@ class Tests(TestCase):
 
     def test_rotation(self):
         a,b=map(set,(selected_sources(0),selected_sources(1)))
-        self.assertEqual(len(SOURCES),300)
-        self.assertEqual(len({key for key, url in SOURCES}), 300)
+        self.assertGreaterEqual(len(SOURCES),300)
+        self.assertEqual(len({key for key, url in SOURCES}), len(SOURCES))
         self.assertTrue(all(safe_url(url, url) == url for key, url in SOURCES))
-        self.assertEqual(len({origin(url) for key,url in SOURCES}),300)
-        self.assertEqual(len(a),155)
-        self.assertEqual(len(b),155)
+        self.assertEqual(len({origin(url) for key,url in SOURCES}),len(SOURCES))
+        self.assertEqual(len(a),CORE + (len(SOURCES)-CORE+1)//2)
+        self.assertEqual(len(b),CORE + (len(SOURCES)-CORE)//2)
         self.assertEqual(a|b,set(SOURCES))
         self.assertEqual(a&b,set(SOURCES[:CORE]))
 
@@ -1030,7 +1035,7 @@ class Tests(TestCase):
         picked,_,mode=plan(meta,7,True)
         self.assertEqual(mode,"rotation_recovery")
         self.assertIn(selected_sources(0)[-1],picked)
-        self.assertEqual(len(picked),156)
+        self.assertEqual(len(picked),len(selected_sources(1))+1)
         self.assertEqual(plan(meta,6,True)[0],())
     def test_no_zero_on_unread(self):
         def blocked(_): raise urllib.error.HTTPError("https://example.org/",403,"forbidden",{},None)
